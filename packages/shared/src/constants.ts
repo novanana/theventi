@@ -12,16 +12,6 @@ export const DEFAULT_TIMEZONE = "Asia/Seoul";
 /** 초대 코드 유효 기간(일) */
 export const INVITE_TTL_DAYS = 7;
 
-/**
- * 연도별 최저시급(원). 시급 입력 시 경고용.
- * 2단계에서 labor_rule_sets(유효기간 포함)로 이동한다. (PRD #sec-feature-payroll-rules)
- */
-export const MIN_WAGE_BY_YEAR: Record<number, number> = {
-  2024: 9860,
-  2025: 10030,
-  2026: 10320,
-};
-
 /** 직원 구분 색상. 색만으로 구분하지 않도록 UI에서 이니셜을 함께 표시한다. */
 export const MEMBER_COLORS = [
   "#d9822b",
