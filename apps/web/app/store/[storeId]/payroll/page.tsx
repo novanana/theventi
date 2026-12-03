@@ -12,7 +12,7 @@ import { memberLookup } from "@/components/calendar/common";
 import { MemberBreakdown } from "@/components/payroll/breakdown";
 
 /**
- * 인건비 (PAY-02): 예정(스케줄) vs 확정(승인된 출퇴근 기록).
+ * 인건비 (PAY-02): 예정(스케줄) vs 확정(확정된 근무 기록).
  * 사장님(및 설정 시 매니저)은 매장 전체·직원별, 직원은 본인만.
  */
 export default function PayrollPage() {
@@ -50,7 +50,7 @@ export default function PayrollPage() {
         <>
           {a.pendingCount > 0 && (
             <Link href={`/store/${store.id}/clock`} className="block rounded-xl bg-surface-2 px-4 py-2.5 text-sm text-warn">
-              ⚠ 확인이 필요한 출퇴근 기록 {a.pendingCount}건은 승인 전이라 확정 인건비에 빠져 있어요 →
+              ⚠ 확인이 필요한 근무 기록 {a.pendingCount}건은 승인 전이라 확정 인건비에 빠져 있어요 →
             </Link>
           )}
 
@@ -67,7 +67,7 @@ export default function PayrollPage() {
           )}
 
           <p className="px-1 text-[12px] text-muted">
-            근로기준법 기준 참고용 계산이며 노무 자문을 대신하지 않아요. 확정 인건비는 승인된 출퇴근 기록과 게시된 스케줄(주휴 개근 판정)로
+            근로기준법 기준 참고용 계산이며 노무 자문을 대신하지 않아요. 확정 인건비는 확정된 근무 기록과 게시된 스케줄(주휴 개근 판정)로
             계산해요. 주휴수당은 그 주의 마지막 날이 속한 달에 잡혀요.
           </p>
         </>

@@ -13,7 +13,7 @@ import {
 } from "@theventi/shared";
 import { dayLabel, shortDate, timeLabel } from "@/lib/calendar";
 import { useQuery } from "@/lib/hooks";
-import { formatClock, formatDateTime } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { useStore } from "@/components/store-context";
 import { Card, EmptyState, Spinner } from "@/components/ui";
 
@@ -75,7 +75,8 @@ function shiftText(s: Shift): string {
 }
 
 function attendanceText(r: AttendanceRecord): string {
-  return `${dayLabel(r.businessDate)} ${formatClock(r.clockInAt)}–${r.clockOutAt ? formatClock(r.clockOutAt) : "근무 중"}${r.breakMinutes ? ` (휴게 ${r.breakMinutes}분)` : ""}`;
+  const nextDay = r.endAt.slice(0, 10) !== r.businessDate;
+  return `${dayLabel(r.businessDate)} ${r.startAt.slice(11)}–${nextDay ? "익일 " : ""}${r.endAt.slice(11)}${r.breakMinutes ? ` (휴게 ${r.breakMinutes}분)` : ""}`;
 }
 
 const REQUEST_LABEL: Record<ChangeRequest["type"], string> = { swap: "교대", leave: "휴무", correction: "기록 정정" };
@@ -124,18 +125,16 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
       const a = log.after as AttendanceRecord | null;
       const b = log.before as AttendanceRecord | null;
       if (log.action === "create" && a) {
-        return { title: a.clockOutAt ? `${subject}님 근무 기록이 추가됐습니다` : `${subject}님이 출근했습니다`, lines: [attendanceText(a)] };
-      }
-      if (log.action === "delete" && b) return { title: `${subject}님 근무 기록을 삭제했습니다`, lines: [attendanceText(b)] };
-      if (a && b && !b.clockOutAt && a.clockOutAt) {
         return {
-          title: `${subject}님이 퇴근했습니다`,
+          title: `${subject}님이 근무시간을 기록했습니다`,
           lines: [attendanceText(a), a.status === "approved" ? "스케줄과 일치해 자동 확정" : "확인 필요"],
         };
       }
+      if (log.action === "delete" && b) return { title: `${subject}님 근무 기록을 삭제했습니다`, lines: [attendanceText(b)] };
       if (a && b) {
         const changed = attendanceText(a) !== attendanceText(b);
-        return { title: `${subject}님 근무 기록을 ${changed ? "수정해 " : ""}확정했습니다`, lines: changed ? [`${attendanceText(b)} → ${attendanceText(a)}`] : [attendanceText(a)] };
+        const verb = a.status === "approved" && b.status !== "approved" ? `${changed ? "수정해 " : ""}확정했습니다` : "수정했습니다";
+        return { title: `${subject}님 근무 기록을 ${verb}`, lines: changed ? [`${attendanceText(b)} → ${attendanceText(a)}`] : [attendanceText(a)] };
       }
       return { title: "근무 기록 변경", lines: [] };
     }

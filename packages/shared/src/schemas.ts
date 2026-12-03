@@ -119,10 +119,10 @@ export type Shift = z.infer<typeof shiftSchema>;
 /* ---------- 4단계: 출퇴근 · 요청 ---------- */
 
 /**
- * 출퇴근 기록 (PRD 8.1). 시각은 서버 시각(ISO, UTC)으로 저장한다. 기기 시각 사용 안 함.
- * - working: 출근 후 퇴근 전
+ * 근무 기록 (PRD 8.1 변경: 출퇴근 버튼 대신 직원이 실제 근무시간을 직접 입력).
+ * 시각은 근무와 같이 매장 현지 시각(YYYY-MM-DDTHH:mm)으로 저장한다.
  * - pending: 확인 필요 (스케줄과 차이가 기준 이상이거나 스케줄 없음) → 사장님·매니저 승인
- * - approved: 확정. 확정 인건비 계산에 들어간다
+ * - approved: 확정. 확정 인건비 계산에 들어간다. 이후 변경은 정정 요청으로만
  */
 export const attendanceFlagSchema = z.enum(["no_shift", "early_in", "late_in", "early_out", "late_out", "edited"]);
 export type AttendanceFlag = z.infer<typeof attendanceFlagSchema>;
@@ -133,19 +133,20 @@ export const attendanceRecordSchema = z.object({
   memberId: z.string(),
   shiftId: z.string().nullable(),
   businessDate: isoDate,
-  clockInAt: z.string(),
-  clockOutAt: z.string().nullable(),
+  startAt: localDateTime,
+  endAt: localDateTime,
   breakMinutes: z.number().int().min(0),
-  status: z.enum(["working", "pending", "approved"]),
+  status: z.enum(["pending", "approved"]),
   flags: z.array(attendanceFlagSchema),
   approvedBy: z.string().nullable(),
+  /** 스케줄과 일치해 자동 확정이면 approvedBy 는 null */
   approvedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 export type AttendanceRecord = z.infer<typeof attendanceRecordSchema>;
 
-/** 기록 정정·직접 수정 입력 (현지 시각). 퇴근이 출근 이하이면 다음 날 퇴근 */
+/** 근무 기록 입력·정정 (현지 시각). 종료가 시작 이하이면 다음 날 종료 */
 export const attendanceEditSchema = z
   .object({
     businessDate: isoDate,
@@ -153,7 +154,7 @@ export const attendanceEditSchema = z
     clockOut: hhmm,
     breakMinutes: z.number().int().min(0).max(600),
   })
-  .refine((v) => v.clockIn !== v.clockOut, { message: "출근과 퇴근 시각이 같아요" })
+  .refine((v) => v.clockIn !== v.clockOut, { message: "시작과 종료 시각이 같아요" })
   .refine(
     (v) => {
       const toM = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
@@ -170,7 +171,7 @@ export type RequestStatus = z.infer<typeof requestStatusSchema>;
  * 변경 요청 (PRD 8.2)
  *   교대: 요청자 → 상대 수락(accepted) → 관리자 승인 → 근무 담당자 변경
  *   휴무: 요청자(사유) → 관리자 승인 → 그날 요청자 근무 삭제
- *   정정: 요청자(사유) → 관리자 승인 → 확정 기록 갱신(없으면 추가)
+ *   정정: 요청자(사유) → 관리자 승인 → 확정된 기록 갱신 (확인 전 기록은 본인이 바로 고친다)
  */
 export const changeRequestSchema = z.object({
   id: z.string(),
@@ -181,7 +182,7 @@ export const changeRequestSchema = z.object({
   targetMemberId: z.string().nullable(),
   /** 교대·휴무 대상 근무 */
   shiftId: z.string().nullable(),
-  /** 정정 대상 기록 (null = 누락된 기록 추가) */
+  /** 정정 대상 기록 */
   attendanceId: z.string().nullable(),
   /** 휴무일 / 정정 근무일 */
   date: isoDate.nullable(),
@@ -205,7 +206,7 @@ export const createRequestInputSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave"), date: isoDate, reason: reasonSchema }),
   z.object({
     type: z.literal("correction"),
-    attendanceId: z.string().nullable(),
+    attendanceId: z.string().min(1),
     correction: attendanceEditSchema,
     reason: reasonSchema,
   }),

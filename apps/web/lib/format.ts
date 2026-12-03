@@ -17,8 +17,3 @@ export function formatDate(isoDate: string): string {
   const [y, m, d] = isoDate.split("-");
   return `${y}.${m}.${d}`;
 }
-
-/** 서버 시각(ISO) → 매장 현지 HH:MM */
-export function formatClock(iso: string, timeZone = "Asia/Seoul"): string {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(new Date(iso));
-}

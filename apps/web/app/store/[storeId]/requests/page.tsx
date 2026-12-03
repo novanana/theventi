@@ -72,7 +72,7 @@ export default function RequestsPage() {
         <Spinner />
       ) : list.length === 0 ? (
         <EmptyState title={tab === "open" ? "진행 중인 요청이 없어요" : "완료된 요청이 없어요"}>
-          기록 정정은 출퇴근 탭의 내 기록에서 요청할 수 있어요.
+          기록 정정은 근무기록 탭의 확정된 기록에서 요청할 수 있어요.
         </EmptyState>
       ) : (
         <ul className="space-y-2">
@@ -129,7 +129,7 @@ function RequestCard({ request: r, member, shift }: { request: ChangeRequest; me
             <p>
               {dayLabel(r.correction.businessDate)} {r.correction.clockIn}–{r.correction.clockOut}
               {r.correction.breakMinutes > 0 && ` (휴게 ${r.correction.breakMinutes}분)`}
-              <span className="text-muted"> {r.attendanceId ? "으로 정정" : " 누락 기록 추가"}</span>
+              <span className="text-muted">으로 정정</span>
             </p>
           )}
           <p className="mt-1 text-sm text-muted">사유: {r.reason}</p>

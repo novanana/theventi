@@ -156,14 +156,19 @@ export interface Repository {
   previewShiftChange(storeId: string, change: ShiftChange): Promise<ShiftChangePreview>;
 
   /* 출퇴근 (4단계) */
-  /** 서버 시각으로 출근. 게시된 내 근무 중 가까운 것과 연결 */
-  clockIn(storeId: string): Promise<AttendanceRecord>;
-  clockOut(storeId: string): Promise<AttendanceRecord>;
+  /**
+   * 내 근무 기록 입력 (직원 본인이 실제 근무시간을 적는다).
+   * 그날 게시된 내 근무와 연결하고, ±10분 이내면 자동 확정, 아니면 확인 필요.
+   */
+  submitAttendance(storeId: string, input: AttendanceEdit): Promise<AttendanceRecord>;
+  /** 확인 전(pending) 내 기록 수정. 확정된 기록은 정정 요청으로 */
+  updateAttendance(recordId: string, input: AttendanceEdit): Promise<AttendanceRecord>;
   /** 직원은 본인 기록만, 사장님·매니저는 전체 */
   listAttendance(storeId: string, from: string, to: string): Promise<AttendanceRecord[]>;
   /** 승인 (edit 를 주면 고쳐서 승인 — 사유 필수, 이력에 남음) */
   approveAttendance(recordId: string, edit?: AttendanceEdit & { reason: string }): Promise<AttendanceRecord>;
-  deleteAttendance(recordId: string, reason: string): Promise<void>;
+  /** 본인은 확인 전 기록을 지울 수 있고, 관리자는 사유를 남기고 지운다 */
+  deleteAttendance(recordId: string, reason?: string): Promise<void>;
   getActualPayroll(storeId: string, from: string, to: string): Promise<ActualPayroll>;
 
   /* 요청함 (4단계) */

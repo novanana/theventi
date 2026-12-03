@@ -42,7 +42,7 @@ import {
   type WageRate,
 } from "../schemas";
 import { shiftTimes, shiftToEntry, storeWeekStart } from "../schedule";
-import { isoToLocal, localMinutes, localToIso } from "../time-zone";
+import { isoToLocal, localMinutes } from "../time-zone";
 import type {
   ActualPayroll,
   AuthService,
@@ -151,6 +151,15 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       db.shifts ??= [];
       // 4단계
       db.attendance ??= [];
+      // 출퇴근 버튼 방식(서버 시각 ISO)으로 저장된 기록 → 직접 입력 방식(현지 시각)으로 변환
+      db.attendance = db.attendance.flatMap((r) => {
+        const old = r as AttendanceRecord & { clockInAt?: string; clockOutAt?: string | null; status: string };
+        if (!old.clockInAt) return [r];
+        if (!old.clockOutAt) return []; // 퇴근 전 기록은 버린다
+        const tz = db.stores.find((x) => x.id === r.storeId)?.timezone ?? DEFAULT_TIMEZONE;
+        const { clockInAt, clockOutAt, ...rest } = old;
+        return [{ ...rest, status: old.status === "approved" ? "approved" : "pending", startAt: isoToLocal(clockInAt, tz, "floor"), endAt: isoToLocal(clockOutAt, tz, "ceil") } as AttendanceRecord];
+      });
       db.requests ??= [];
       return db;
     } catch {
@@ -390,50 +399,76 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
   const publishedScheduleIds = (db: DbState, storeId: string) =>
     new Set(db.schedules.filter((x) => x.storeId === storeId && x.status === "published").map((x) => x.id));
 
-  /** 계산 엔진 입력: 출근은 분 내림, 퇴근은 분 올림 (근로자에게 불리하지 않게) */
-  const attendanceToEntry = (db: DbState, r: AttendanceRecord, tz: string): WorkEntry | null => {
-    if (!r.clockOutAt) return null;
-    const startAt = isoToLocal(r.clockInAt, tz, "floor");
-    let endAt = isoToLocal(r.clockOutAt, tz, "ceil");
-    if (localMinutes(endAt) <= localMinutes(startAt)) endAt = isoToLocal(new Date(Date.parse(r.clockInAt) + 60000).toISOString(), tz, "ceil");
-    const work = localMinutes(endAt) - localMinutes(startAt);
-    return {
-      id: r.id,
-      memberId: r.memberId,
-      businessDate: r.businessDate,
-      startAt,
-      endAt,
-      breakMinutes: r.breakMinutes < work ? r.breakMinutes : 0,
-      isHolidayWork: r.shiftId ? (db.shifts.find((x) => x.id === r.shiftId)?.isHolidayWork ?? false) : false,
-    };
-  };
+  const attendanceToEntry = (db: DbState, r: AttendanceRecord): WorkEntry => ({
+    id: r.id,
+    memberId: r.memberId,
+    businessDate: r.businessDate,
+    startAt: r.startAt,
+    endAt: r.endAt,
+    breakMinutes: r.breakMinutes,
+    isHolidayWork: r.shiftId ? (db.shifts.find((x) => x.id === r.shiftId)?.isHolidayWork ?? false) : false,
+  });
 
   /** 스케줄과 비교해 확인 필요 사유를 만든다 */
-  const evaluateAttendance = (r: AttendanceRecord, shift: Shift | null, tz: string): AttendanceFlag[] => {
+  const evaluateAttendance = (r: Pick<AttendanceRecord, "startAt" | "endAt">, shift: Shift | null): AttendanceFlag[] => {
     if (!shift) return ["no_shift"];
     const flags: AttendanceFlag[] = [];
-    const inM = localMinutes(isoToLocal(r.clockInAt, tz, "floor"));
+    const t = ATTENDANCE_TOLERANCE_MINUTES;
+    const inM = localMinutes(r.startAt);
+    const outM = localMinutes(r.endAt);
     const startM = localMinutes(shift.startAt);
-    if (inM < startM - ATTENDANCE_TOLERANCE_MINUTES) flags.push("early_in");
-    if (inM > startM + ATTENDANCE_TOLERANCE_MINUTES) flags.push("late_in");
-    if (r.clockOutAt) {
-      const outM = localMinutes(isoToLocal(r.clockOutAt, tz, "ceil"));
-      const endM = localMinutes(shift.endAt);
-      if (outM < endM - ATTENDANCE_TOLERANCE_MINUTES) flags.push("early_out");
-      if (outM > endM + ATTENDANCE_TOLERANCE_MINUTES) flags.push("late_out");
-    }
+    const endM = localMinutes(shift.endAt);
+    if (inM < startM - t) flags.push("early_in");
+    if (inM > startM + t) flags.push("late_in");
+    if (outM < endM - t) flags.push("early_out");
+    if (outM > endM + t) flags.push("late_out");
     return flags;
   };
 
-  /** 관리자 수정·정정 승인 시 기록에 적용 */
-  const applyAttendanceEdit = (r: AttendanceRecord, edit: AttendanceEdit, tz: string) => {
+  /** 입력(근무일 + HH:MM ~ HH:MM) → 현지 시각. 종료가 시작 이하이면 다음 날 */
+  const attendanceTimes = (edit: AttendanceEdit) => {
     const data = parse(attendanceEditSchema, edit);
     const overnight = data.clockOut <= data.clockIn;
+    return {
+      data,
+      startAt: `${data.businessDate}T${data.clockIn}`,
+      endAt: `${overnight ? addDays(data.businessDate, 1) : data.businessDate}T${data.clockOut}`,
+    };
+  };
+
+  /** 관리자 수정·정정 승인 시 기록에 적용 */
+  const applyAttendanceEdit = (r: AttendanceRecord, edit: AttendanceEdit) => {
+    const { data, startAt, endAt } = attendanceTimes(edit);
     r.businessDate = data.businessDate;
-    r.clockInAt = localToIso(`${data.businessDate}T${data.clockIn}`, tz);
-    r.clockOutAt = localToIso(`${overnight ? addDays(data.businessDate, 1) : data.businessDate}T${data.clockOut}`, tz);
+    r.startAt = startAt;
+    r.endAt = endAt;
     r.breakMinutes = data.breakMinutes;
     if (!r.flags.includes("edited")) r.flags = [...r.flags, "edited"];
+  };
+
+  /** 그날 게시된 내 근무 중 시작 시각이 가장 가까운 것 */
+  const matchShift = (db: DbState, memberId: string, businessDate: string, startAt: string): Shift | null => {
+    const published = publishedScheduleIds(db, db.members.find((m) => m.id === memberId)!.storeId);
+    const m = localMinutes(startAt);
+    return (
+      db.shifts
+        .filter((s) => s.memberId === memberId && s.businessDate === businessDate && published.has(s.scheduleId))
+        .sort((a, b) => Math.abs(m - localMinutes(a.startAt)) - Math.abs(m - localMinutes(b.startAt)))[0] ?? null
+    );
+  };
+
+  /** 입력 검증: 미래 시각 금지, 내 다른 기록과 겹침 금지 */
+  const checkAttendance = (db: DbState, store: Store, memberId: string, startAt: string, endAt: string, selfId?: string) => {
+    const nowLocal = isoToLocal(iso(), store.timezone, "ceil");
+    if (localMinutes(endAt) > localMinutes(nowLocal)) throw new ValidationError("아직 끝나지 않은 시간은 기록할 수 없어요");
+    const overlap = db.attendance.find(
+      (r) =>
+        r.memberId === memberId &&
+        r.id !== selfId &&
+        localMinutes(r.startAt) < localMinutes(endAt) &&
+        localMinutes(r.endAt) > localMinutes(startAt),
+    );
+    if (overlap) throw new ValidationError("그 시간에 이미 기록이 있어요");
   };
 
   /** 요청자·결정자 이름이 아닌 멤버 → 사용자 id (감사 로그 subject) */
@@ -989,44 +1024,29 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
 
     /* ----------------------------- 출퇴근 ----------------------------- */
 
-    async clockIn(storeId) {
+    async submitAttendance(storeId, input) {
       return tx((db) => {
         const me = membershipOf(db, storeId);
         const store = storeById(db, storeId);
-        if (db.attendance.some((r) => r.memberId === me.id && r.status === "working")) {
-          throw new ValidationError("이미 출근 중이에요. 먼저 퇴근을 눌러 주세요");
-        }
+        const { data, startAt, endAt } = attendanceTimes(input);
+        checkAttendance(db, store, me.id, startAt, endAt);
+        const shift = matchShift(db, me.id, data.businessDate, startAt);
+        const flags = evaluateAttendance({ startAt, endAt }, shift);
         const t = iso();
-        const nowLocal = isoToLocal(t, store.timezone, "floor");
-        const nowM = localMinutes(nowLocal);
-        const published = publishedScheduleIds(db, storeId);
-        const linked = new Set(db.attendance.map((r) => r.shiftId).filter(Boolean));
-        const candidates = db.shifts
-          .filter((s) => s.memberId === me.id && published.has(s.scheduleId))
-          .filter((s) => {
-            const st = localMinutes(s.startAt);
-            return nowM >= st - CLOCK_IN_EARLY_WINDOW_MINUTES && nowM <= localMinutes(s.endAt);
-          })
-          // 아직 기록이 없는 근무 → 시작 시각이 가까운 근무 순
-          .sort(
-            (a, b) =>
-              Number(linked.has(a.id)) - Number(linked.has(b.id)) ||
-              Math.abs(nowM - localMinutes(a.startAt)) - Math.abs(nowM - localMinutes(b.startAt)),
-          );
-        const shift = candidates[0] ?? null;
         const record: AttendanceRecord = {
           id: newId(),
           storeId,
           memberId: me.id,
           shiftId: shift?.id ?? null,
-          businessDate: shift?.businessDate ?? nowLocal.slice(0, 10),
-          clockInAt: t,
-          clockOutAt: null,
-          breakMinutes: 0,
-          status: "working",
-          flags: [],
+          businessDate: data.businessDate,
+          startAt,
+          endAt,
+          breakMinutes: data.breakMinutes,
+          // 스케줄과 기준 이내 → 자동 확정
+          status: flags.length === 0 ? "approved" : "pending",
+          flags,
           approvedBy: null,
-          approvedAt: null,
+          approvedAt: flags.length === 0 ? t : null,
           createdAt: t,
           updatedAt: t,
         };
@@ -1036,29 +1056,32 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       });
     },
 
-    async clockOut(storeId) {
+    async updateAttendance(recordId, input) {
       return tx((db) => {
-        const me = membershipOf(db, storeId);
-        const store = storeById(db, storeId);
-        const record = db.attendance.find((r) => r.memberId === me.id && r.storeId === storeId && r.status === "working");
-        if (!record) throw new ValidationError("출근 기록이 없어요. 먼저 출근을 눌러 주세요");
+        const record = attendanceById(db, recordId);
+        const me = membershipOf(db, record.storeId);
+        if (record.memberId !== me.id) throw new PermissionError("내 기록만 고칠 수 있어요");
+        if (record.status === "approved") throw new ValidationError("확정된 기록은 정정 요청으로 바꿀 수 있어요");
+        const store = storeById(db, record.storeId);
+        const { data, startAt, endAt } = attendanceTimes(input);
+        checkAttendance(db, store, me.id, startAt, endAt, record.id);
         const before = structuredClone(record);
+        const shift = matchShift(db, me.id, data.businessDate, startAt);
+        const flags = evaluateAttendance({ startAt, endAt }, shift);
         const t = iso();
-        record.clockOutAt = t;
-        record.updatedAt = t;
-        const shift = record.shiftId ? (db.shifts.find((s) => s.id === record.shiftId) ?? null) : null;
-        // 휴게는 연결된 근무의 휴게시간을 따른다 (실제와 다르면 관리자 승인 때 고친다)
-        const worked = (Date.parse(t) - Date.parse(record.clockInAt)) / 60000;
-        record.breakMinutes = shift && shift.breakMinutes < worked ? shift.breakMinutes : 0;
-        record.flags = evaluateAttendance(record, shift, store.timezone);
-        if (record.flags.length === 0) {
-          record.status = "approved"; // 스케줄과 기준 이내 → 자동 확정
-          record.approvedAt = t;
-        } else {
-          record.status = "pending";
-        }
+        Object.assign(record, {
+          shiftId: shift?.id ?? null,
+          businessDate: data.businessDate,
+          startAt,
+          endAt,
+          breakMinutes: data.breakMinutes,
+          status: flags.length === 0 ? "approved" : "pending",
+          flags,
+          approvedAt: flags.length === 0 ? t : null,
+          updatedAt: t,
+        });
         audit(db, {
-          storeId,
+          storeId: record.storeId,
           entity: "attendance",
           entityId: record.id,
           action: "update",
@@ -1077,7 +1100,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       return db.attendance
         .filter((r) => r.storeId === storeId && r.businessDate >= from && r.businessDate <= to)
         .filter((r) => all || r.memberId === me.id)
-        .sort((a, b) => b.clockInAt.localeCompare(a.clockInAt));
+        .sort((a, b) => b.startAt.localeCompare(a.startAt));
     },
 
     async approveAttendance(recordId, edit) {
@@ -1086,13 +1109,10 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const me = membershipOf(db, record.storeId);
         assertCan(me, "attendance.approve");
         if (record.memberId === me.id && me.role !== "owner") throw new PermissionError("본인 기록은 사장님이 승인해요");
-        const store = storeById(db, record.storeId);
         const before = structuredClone(record);
         if (edit) {
           if (!edit.reason?.trim()) throw new ValidationError("수정 사유를 입력해 주세요");
-          applyAttendanceEdit(record, edit, store.timezone);
-        } else if (record.status === "working") {
-          throw new ValidationError("아직 퇴근하지 않은 기록이에요");
+          applyAttendanceEdit(record, edit);
         }
         const t = iso();
         record.status = "approved";
@@ -1117,8 +1137,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       tx((db) => {
         const record = attendanceById(db, recordId);
         const me = membershipOf(db, record.storeId);
-        assertCan(me, "attendance.approve");
-        if (!reason.trim()) throw new ValidationError("삭제 사유를 입력해 주세요");
+        const ownPending = record.memberId === me.id && record.status === "pending";
+        if (!ownPending) {
+          assertCan(me, "attendance.approve");
+          if (!reason?.trim()) throw new ValidationError("삭제 사유를 입력해 주세요");
+        }
         db.attendance = db.attendance.filter((r) => r.id !== recordId);
         audit(db, {
           storeId: record.storeId,
@@ -1127,7 +1150,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           action: "delete",
           subjectUserId: userIdOfMember(db, record.memberId),
           before: record,
-          reason: reason.trim(),
+          reason: reason?.trim() || null,
         });
       });
     },
@@ -1161,8 +1184,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       );
       const entries = db.attendance
         .filter((r) => r.storeId === storeId && r.status === "approved" && r.businessDate >= range.from && r.businessDate <= range.to)
-        .map((r) => attendanceToEntry(db, r, store.timezone))
-        .filter((e): e is WorkEntry => e !== null);
+        .map((r) => attendanceToEntry(db, r));
       const report = computeReport(db, store, schedule, from, cutoff, entries);
       const result: ActualPayroll = {
         period: { from, to },
@@ -1236,13 +1258,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           base.date = data.date;
         } else {
           const correction = parse(attendanceEditSchema, data.correction);
-          if (data.attendanceId) {
-            const rec = attendanceById(db, data.attendanceId);
-            if (rec.memberId !== me.id) throw new ValidationError("내 기록만 정정 요청할 수 있어요");
-            if (rec.status === "working") throw new ValidationError("퇴근 후에 정정 요청할 수 있어요");
-            if (db.requests.some((r) => r.type === "correction" && r.attendanceId === rec.id && pending(r))) {
-              throw new ValidationError("이 기록에 진행 중인 정정 요청이 있어요");
-            }
+          const rec = attendanceById(db, data.attendanceId);
+          if (rec.memberId !== me.id) throw new ValidationError("내 기록만 정정 요청할 수 있어요");
+          if (rec.status !== "approved") throw new ValidationError("확인 전 기록은 직접 고칠 수 있어요");
+          if (db.requests.some((r) => r.type === "correction" && r.attendanceId === rec.id && pending(r))) {
+            throw new ValidationError("이 기록에 진행 중인 정정 요청이 있어요");
           }
           if (correction.businessDate > todayStr) throw new ValidationError("앞으로의 날짜는 정정할 수 없어요");
           Object.assign(base, { attendanceId: data.attendanceId, date: correction.businessDate, correction });
@@ -1315,38 +1335,16 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
               audit(db, { storeId: req.storeId, entity: "shift", entityId: s.id, action: "delete", subjectUserId: userIdOfMember(db, s.memberId), before: s, reason: `휴무 ${reason}` });
             }
           } else {
-            let record = req.attendanceId ? db.attendance.find((r) => r.id === req.attendanceId) : undefined;
-            const recBefore = record ? structuredClone(record) : null;
-            if (!record) {
-              const published = publishedScheduleIds(db, req.storeId);
-              const shift = db.shifts.find(
-                (s) => s.memberId === req.requesterMemberId && s.businessDate === req.correction!.businessDate && published.has(s.scheduleId),
-              );
-              record = {
-                id: newId(),
-                storeId: req.storeId,
-                memberId: req.requesterMemberId,
-                shiftId: shift?.id ?? null,
-                businessDate: req.correction!.businessDate,
-                clockInAt: t,
-                clockOutAt: null,
-                breakMinutes: 0,
-                status: "approved",
-                flags: [],
-                approvedBy: null,
-                approvedAt: null,
-                createdAt: t,
-                updatedAt: t,
-              };
-              db.attendance.push(record);
-            }
-            applyAttendanceEdit(record, req.correction!, store.timezone);
+            const record = db.attendance.find((r) => r.id === req.attendanceId);
+            if (!record) throw new ValidationError("정정할 기록이 삭제됐어요");
+            const recBefore = structuredClone(record);
+            applyAttendanceEdit(record, req.correction!);
             Object.assign(record, { status: "approved", approvedBy: me.userId, approvedAt: t, updatedAt: t });
             audit(db, {
               storeId: req.storeId,
               entity: "attendance",
               entityId: record.id,
-              action: recBefore ? "update" : "create",
+              action: "update",
               subjectUserId: userIdOfMember(db, record.memberId),
               before: recBefore,
               after: record,
