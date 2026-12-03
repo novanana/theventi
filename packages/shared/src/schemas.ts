@@ -78,7 +78,45 @@ export const inviteSchema = z.object({
 });
 export type Invite = z.infer<typeof inviteSchema>;
 
-export const auditEntitySchema = z.enum(["store", "member", "wage_rate", "invite"]);
+/* ---------- 3단계: 스케줄 ---------- */
+
+/** 주 단위 게시 묶음. 근무가 처음 추가될 때 초안으로 생긴다. */
+export const scheduleSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  weekStartDate: isoDate,
+  status: z.enum(["draft", "published"]),
+  publishedAt: z.string().nullable(),
+  publishedBy: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type Schedule = z.infer<typeof scheduleSchema>;
+
+const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+
+/**
+ * 예정 근무. 시각은 매장 현지 시각(YYYY-MM-DDTHH:mm)으로 저장한다.
+ * Supabase 연결 시 timestamptz(UTC)로 바꾸고 business_date 를 함께 둔다 (PRD #sec-tech-architecture-decisions).
+ */
+export const shiftSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  scheduleId: z.string(),
+  memberId: z.string(),
+  businessDate: isoDate,
+  startAt: localDateTime,
+  endAt: localDateTime,
+  breakMinutes: z.number().int().min(0),
+  position: z.string().nullable(),
+  note: z.string().nullable(),
+  isHolidayWork: z.boolean(),
+  createdAt: z.string(),
+  createdBy: z.string(),
+  updatedAt: z.string(),
+});
+export type Shift = z.infer<typeof shiftSchema>;
+
+export const auditEntitySchema = z.enum(["store", "member", "wage_rate", "invite", "shift", "schedule"]);
 export type AuditEntity = z.infer<typeof auditEntitySchema>;
 
 export const auditLogSchema = z.object({
@@ -136,3 +174,33 @@ export const updateMemberInputSchema = z.object({
   deductionType: z.enum(["none", "withholding33"]).optional(),
 });
 export type UpdateMemberInput = z.input<typeof updateMemberInputSchema>;
+
+const toMinutes = (hhmmValue: string) => Number(hhmmValue.slice(0, 2)) * 60 + Number(hhmmValue.slice(3, 5));
+
+/**
+ * 근무 입력 (SCH-01). 시각은 15분 단위.
+ * 종료가 시작보다 이르거나 같으면 다음 날 종료로 본다 (SCH-03, 예: 18:00–02:00).
+ */
+export const shiftInputSchema = z
+  .object({
+    memberId: z.string().min(1, "직원을 선택해 주세요"),
+    businessDate: isoDate,
+    start: hhmm,
+    end: hhmm,
+    breakMinutes: z.number().int().min(0, "휴게시간을 확인해 주세요").max(600),
+    position: z.string().trim().max(20).nullable().optional(),
+    note: z.string().trim().max(100).nullable().optional(),
+    isHolidayWork: z.boolean().optional(),
+  })
+  .refine((v) => toMinutes(v.start) % 15 === 0 && toMinutes(v.end) % 15 === 0, {
+    message: "시각은 15분 단위로 입력해 주세요",
+  })
+  .refine((v) => v.start !== v.end, { message: "시작과 종료 시각이 같아요" })
+  .refine(
+    (v) => {
+      const dur = (toMinutes(v.end) - toMinutes(v.start) + 1440) % 1440;
+      return v.breakMinutes < dur;
+    },
+    { message: "휴게시간이 근무시간보다 길어요" },
+  );
+export type ShiftInput = z.input<typeof shiftInputSchema>;

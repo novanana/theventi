@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ROLE_LABEL, formatWon, type AuditLog, type Role } from "@theventi/shared";
+import { ROLE_LABEL, formatWon, shiftSpan, type AuditLog, type Role, type Shift } from "@theventi/shared";
+import { dayLabel, shortDate, timeLabel } from "@/lib/calendar";
 import { useQuery } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
 import { useStore } from "@/components/store-context";
@@ -58,6 +59,12 @@ function diff(before: unknown, after: unknown): string[] {
     .map((k) => `${FIELD_LABEL[k]}: ${show(b[k])} → ${show(a[k])}`);
 }
 
+function shiftText(s: Shift): string {
+  const sp = shiftSpan(s);
+  const extra = [s.breakMinutes ? `휴게 ${s.breakMinutes}분` : null, s.position, s.isHolidayWork ? "휴일근로" : null].filter(Boolean);
+  return `${dayLabel(s.businessDate)} ${timeLabel(sp.start)}–${timeLabel(sp.end)}${extra.length ? ` (${extra.join(", ")})` : ""}`;
+}
+
 function describe(log: AuditLog, nameOf: (id: string | null) => string): { title: string; lines: string[] } {
   const subject = nameOf(log.subjectUserId);
   const after = log.after as Obj | null;
@@ -84,6 +91,21 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
           `적용 시작일 ${after.effectiveFrom}`,
         ],
       };
+    case "shift": {
+      const a = log.after as Shift | null;
+      const b = log.before as Shift | null;
+      if (log.action === "create" && a) return { title: `${subject}님 근무를 추가했습니다`, lines: [shiftText(a)] };
+      if (log.action === "delete" && b) return { title: `${subject}님 근무를 삭제했습니다`, lines: [shiftText(b)] };
+      return { title: `${subject}님 근무를 변경했습니다`, lines: b && a ? [`${shiftText(b)} → ${shiftText(a)}`] : [] };
+    }
+    case "schedule": {
+      const week = String(after?.weekStartDate ?? "");
+      if (log.reason === "스케줄 게시") return { title: `${shortDate(week)} 주 스케줄을 게시했습니다`, lines: [] };
+      return {
+        title: `${shortDate(week)} 주에 스케줄을 복사했습니다`,
+        lines: [`${shortDate(String(after?.copiedFrom ?? ""))} 주 근무 ${String(after?.shiftCount ?? 0)}건`],
+      };
+    }
   }
 }
 

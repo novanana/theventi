@@ -1,3 +1,4 @@
+import { calculatePayroll, KR_RULE_SETS, type PayrollReport, type PayrollSettings } from "@theventi/payroll-engine";
 import { INVITE_TTL_DAYS, MEMBER_COLORS, DEFAULT_TIMEZONE } from "../constants";
 import { addDays } from "../dates";
 import {
@@ -13,18 +14,32 @@ import {
 import {
   createStoreInputSchema,
   setWageInputSchema,
+  shiftInputSchema,
   signInInputSchema,
   updateMemberInputSchema,
   updateStoreInputSchema,
   type AuditEntity,
   type AuditLog,
   type Invite,
+  type Schedule,
+  type Shift,
+  type ShiftInput,
   type Store,
   type StoreMember,
   type User,
   type WageRate,
 } from "../schemas";
-import type { AuthService, Backend, MemberView, Repository, Session } from "./repository";
+import { shiftTimes, shiftToEntry, storeWeekStart } from "../schedule";
+import type {
+  AuthService,
+  Backend,
+  MemberView,
+  PlannedPayroll,
+  Repository,
+  ScheduleWarning,
+  Session,
+  ShiftChange,
+} from "./repository";
 import type { z } from "zod";
 
 /**
@@ -47,6 +62,8 @@ interface DbState {
   wageRates: WageRate[];
   invites: Invite[];
   auditLogs: AuditLog[];
+  schedules: Schedule[];
+  shifts: Shift[];
 }
 
 const DB_KEY = "theventi:db:v1";
@@ -60,6 +77,8 @@ const emptyDb = (): DbState => ({
   wageRates: [],
   invites: [],
   auditLogs: [],
+  schedules: [],
+  shifts: [],
 });
 
 export interface LocalBackendOptions {
@@ -108,7 +127,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     if (!raw) return emptyDb();
     try {
       const db = JSON.parse(raw) as DbState;
-      return db.version === 1 ? db : emptyDb();
+      if (db.version !== 1) return emptyDb();
+      // 3단계에서 추가된 테이블 (기존 데이터 호환)
+      db.schedules ??= [];
+      db.shifts ??= [];
+      return db;
     } catch {
       return emptyDb();
     }
@@ -209,6 +232,112 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
   const nextColor = (db: DbState, storeId: string) => {
     const used = db.members.filter((m) => m.storeId === storeId).length;
     return MEMBER_COLORS[used % MEMBER_COLORS.length];
+  };
+
+  /* ----------------------------- 스케줄 ----------------------------- */
+
+  const SCHEDULE_WARNING_CODES = new Set(["overlapping_entries", "insufficient_break", "weekly_max_exceeded", "invalid_entry"]);
+
+  const activeMemberOf = (db: DbState, storeId: string, memberId: string): StoreMember => {
+    const m = db.members.find((x) => x.id === memberId && x.storeId === storeId && x.status === "active");
+    if (!m) throw new ValidationError("이 매장의 재직 중인 직원이 아닙니다");
+    return m;
+  };
+
+  const shiftById = (db: DbState, shiftId: string): Shift => {
+    const s = db.shifts.find((x) => x.id === shiftId);
+    if (!s) throw new NotFoundError("근무를 찾을 수 없습니다");
+    return s;
+  };
+
+  const ensureSchedule = (db: DbState, storeId: string, weekStartDate: string): Schedule => {
+    let sch = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === weekStartDate);
+    if (!sch) {
+      sch = { id: newId(), storeId, weekStartDate, status: "draft", publishedAt: null, publishedBy: null, createdAt: iso() };
+      db.schedules.push(sch);
+    }
+    return sch;
+  };
+
+  /** 직원은 게시된 주의 근무만, 사장님·매니저는 초안 포함 */
+  const visibleShifts = (db: DbState, me: StoreMember, from: string, to: string): Shift[] => {
+    const published = new Set(
+      db.schedules.filter((x) => x.storeId === me.storeId && x.status === "published").map((x) => x.id),
+    );
+    const editor = can(me.role, "schedule.edit");
+    return db.shifts
+      .filter((x) => x.storeId === me.storeId && x.businessDate >= from && x.businessDate <= to)
+      .filter((x) => editor || published.has(x.scheduleId))
+      .sort((a, b) => a.startAt.localeCompare(b.startAt) || a.memberId.localeCompare(b.memberId));
+  };
+
+  const buildShift = (db: DbState, store: Store, input: ShiftInput, base?: Shift): Shift => {
+    const data = parse(shiftInputSchema, input);
+    activeMemberOf(db, store.id, data.memberId);
+    const { startAt, endAt } = shiftTimes(data);
+    const schedule = ensureSchedule(db, store.id, storeWeekStart(store, data.businessDate));
+    const t = iso();
+    return {
+      id: base?.id ?? newId(),
+      storeId: store.id,
+      scheduleId: schedule.id,
+      memberId: data.memberId,
+      businessDate: data.businessDate,
+      startAt,
+      endAt,
+      breakMinutes: data.breakMinutes,
+      position: data.position || null,
+      note: data.note || null,
+      isHolidayWork: data.isHolidayWork ?? false,
+      createdAt: base?.createdAt ?? t,
+      createdBy: base?.createdBy ?? requireUserId(),
+      updatedAt: t,
+    };
+  };
+
+  /** 기간과 겹치는 주 전체 근무로 계산해야 주 40h 연장·주휴가 정확하다 */
+  const computeReport = (db: DbState, store: Store, shifts: Shift[], from: string, to: string): PayrollReport => {
+    const settings: PayrollSettings = {
+      employeeScale: store.employeeScale,
+      weekStart: store.weekStart,
+      rounding: { unit: 1, mode: "round" },
+      deductions: Object.fromEntries(
+        db.members.filter((m) => m.storeId === store.id).map((m) => [m.id, m.deductionType]),
+      ),
+    };
+    return calculatePayroll({
+      entries: shifts.map(shiftToEntry),
+      wages: db.wageRates.filter((w) => w.storeId === store.id),
+      ruleSets: KR_RULE_SETS,
+      settings,
+      period: { from, to },
+    });
+  };
+
+  const weekRange = (store: Store, from: string, to: string) => ({
+    from: storeWeekStart(store, from),
+    to: addDays(storeWeekStart(store, to), 6),
+  });
+
+  const scheduleWarnings = (report: PayrollReport): ScheduleWarning[] =>
+    report.members.flatMap((m) =>
+      m.warnings
+        .filter((w): w is Exclude<typeof w, { code: "missing_wage" | "missing_rule_set" | "below_min_wage" }> =>
+          SCHEDULE_WARNING_CODES.has(w.code),
+        )
+        .map((w) => ({ ...w, memberId: m.memberId }) as ScheduleWarning),
+    );
+
+  const payrollAccess = (db: DbState, store: Store, me: StoreMember) => {
+    const viewer = { userId: me.userId, role: me.role };
+    const visibleMembers = new Set(
+      db.members
+        .filter((m) => m.storeId === store.id && canViewWage(viewer, m.userId, store))
+        .map((m) => m.id),
+    );
+    const fullAccess = me.role === "owner" || (me.role === "manager" && store.visibility.managerCanViewWages);
+    const storeTotal = fullAccess || store.visibility.staffCanViewStoreTotal;
+    return { visibleMembers, fullAccess, storeTotal };
   };
 
   /* ------------------------------ Auth ------------------------------ */
@@ -544,6 +673,213 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           return l;
         })
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+
+    /* ----------------------------- 스케줄 ----------------------------- */
+
+    async listShifts(storeId, from, to) {
+      const db = load();
+      return visibleShifts(db, membershipOf(db, storeId), from, to);
+    },
+
+    async listWeekStatuses(storeId, from, to) {
+      const db = load();
+      const me = membershipOf(db, storeId);
+      const store = storeById(db, storeId);
+      const editor = can(me.role, "schedule.edit");
+      const out = [];
+      for (let w = storeWeekStart(store, from); w <= to; w = addDays(w, 7)) {
+        const sch = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === w);
+        const count = sch ? db.shifts.filter((x) => x.scheduleId === sch.id).length : 0;
+        const status = !sch || count === 0 ? "empty" : sch.status;
+        // 직원에게 초안 주는 빈 주처럼 보인다
+        out.push({
+          weekStartDate: w,
+          status: !editor && status === "draft" ? ("empty" as const) : status,
+          publishedAt: sch?.publishedAt ?? null,
+          shiftCount: !editor && status === "draft" ? 0 : count,
+        });
+      }
+      return out;
+    },
+
+    async createShift(storeId, input) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "schedule.edit");
+        const shift = buildShift(db, storeById(db, storeId), input);
+        db.shifts.push(shift);
+        const member = memberById(db, shift.memberId);
+        audit(db, { storeId, entity: "shift", entityId: shift.id, action: "create", subjectUserId: member.userId, after: shift });
+        return shift;
+      });
+    },
+
+    async updateShift(shiftId, input) {
+      return tx((db) => {
+        const current = shiftById(db, shiftId);
+        const me = membershipOf(db, current.storeId);
+        assertCan(me, "schedule.edit");
+        const before = structuredClone(current);
+        const next = buildShift(db, storeById(db, current.storeId), input, current);
+        Object.assign(current, next);
+        const member = memberById(db, current.memberId);
+        audit(db, {
+          storeId: current.storeId,
+          entity: "shift",
+          entityId: current.id,
+          action: "update",
+          subjectUserId: member.userId,
+          before,
+          after: current,
+        });
+        return current;
+      });
+    },
+
+    async deleteShift(shiftId) {
+      tx((db) => {
+        const current = shiftById(db, shiftId);
+        const me = membershipOf(db, current.storeId);
+        assertCan(me, "schedule.edit");
+        db.shifts = db.shifts.filter((x) => x.id !== shiftId);
+        const member = memberById(db, current.memberId);
+        audit(db, {
+          storeId: current.storeId,
+          entity: "shift",
+          entityId: current.id,
+          action: "delete",
+          subjectUserId: member.userId,
+          before: current,
+        });
+      });
+    },
+
+    async publishWeek(storeId, weekStartDate) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "schedule.edit");
+        const store = storeById(db, storeId);
+        if (storeWeekStart(store, weekStartDate) !== weekStartDate) throw new ValidationError("주 시작일이 올바르지 않습니다");
+        const sch = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === weekStartDate);
+        if (!sch || !db.shifts.some((x) => x.scheduleId === sch.id)) throw new ValidationError("게시할 근무가 없어요");
+        const before = structuredClone(sch);
+        sch.status = "published";
+        sch.publishedAt = iso();
+        sch.publishedBy = me.userId;
+        audit(db, { storeId, entity: "schedule", entityId: sch.id, action: "update", before, after: sch, reason: "스케줄 게시" });
+        return sch;
+      });
+    },
+
+    async copyWeek(storeId, fromWeekStart, toWeekStart, opts = {}) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "schedule.edit");
+        const store = storeById(db, storeId);
+        if (storeWeekStart(store, fromWeekStart) !== fromWeekStart || storeWeekStart(store, toWeekStart) !== toWeekStart) {
+          throw new ValidationError("주 시작일이 올바르지 않습니다");
+        }
+        if (fromWeekStart === toWeekStart) throw new ValidationError("같은 주로는 복사할 수 없어요");
+        const source = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === fromWeekStart);
+        const sourceShifts = source
+          ? db.shifts.filter(
+              (x) =>
+                x.scheduleId === source.id &&
+                db.members.some((m) => m.id === x.memberId && m.status === "active"),
+            )
+          : [];
+        if (sourceShifts.length === 0) throw new ValidationError("복사할 근무가 없어요");
+
+        const target = ensureSchedule(db, storeId, toWeekStart);
+        const existing = db.shifts.filter((x) => x.scheduleId === target.id);
+        if (existing.length > 0 && !opts.replace) throw new ValidationError("대상 주에 이미 근무가 있어요");
+        db.shifts = db.shifts.filter((x) => x.scheduleId !== target.id);
+
+        const days = Math.round(
+          (Date.parse(`${toWeekStart}T00:00Z`) - Date.parse(`${fromWeekStart}T00:00Z`)) / 86_400_000,
+        );
+        const t = iso();
+        for (const s of sourceShifts) {
+          db.shifts.push({
+            ...s,
+            id: newId(),
+            scheduleId: target.id,
+            businessDate: addDays(s.businessDate, days),
+            startAt: `${addDays(s.startAt.slice(0, 10), days)}${s.startAt.slice(10)}`,
+            endAt: `${addDays(s.endAt.slice(0, 10), days)}${s.endAt.slice(10)}`,
+            createdAt: t,
+            createdBy: me.userId,
+            updatedAt: t,
+          });
+        }
+        audit(db, {
+          storeId,
+          entity: "schedule",
+          entityId: target.id,
+          action: "update",
+          before: { shiftCount: existing.length },
+          after: { shiftCount: sourceShifts.length, copiedFrom: fromWeekStart, weekStartDate: toWeekStart },
+          reason: `${fromWeekStart} 주 스케줄 복사`,
+        });
+        return sourceShifts.length;
+      });
+    },
+
+    async getPlannedPayroll(storeId, from, to) {
+      const db = load();
+      const me = membershipOf(db, storeId);
+      const store = storeById(db, storeId);
+      const range = weekRange(store, from, to);
+      const report = computeReport(db, store, visibleShifts(db, me, range.from, range.to), from, to);
+      const access = payrollAccess(db, store, me);
+      const editor = can(me.role, "schedule.edit");
+      const warnings = scheduleWarnings(report).filter((w) => editor || w.memberId === me.id);
+      const result: PlannedPayroll = {
+        period: { from, to },
+        members: report.members.filter((m) => access.visibleMembers.has(m.memberId)),
+        storeTotals: access.storeTotal ? report.totals : null,
+        daily: access.storeTotal ? report.daily : null,
+        fullAccess: access.fullAccess,
+        warnings,
+      };
+      return result;
+    },
+
+    async previewShiftChange(storeId, change: ShiftChange) {
+      const db = load();
+      const me = membershipOf(db, storeId);
+      assertCan(me, "schedule.edit");
+      const store = storeById(db, storeId);
+
+      // 변경을 메모리 사본에만 적용
+      const scratch = structuredClone(db);
+      let targetDate: string;
+      let memberId: string;
+      if (change.kind === "delete") {
+        const s = shiftById(scratch, change.shiftId);
+        targetDate = s.businessDate;
+        memberId = s.memberId;
+        scratch.shifts = scratch.shifts.filter((x) => x.id !== s.id);
+      } else {
+        const base = change.kind === "update" ? shiftById(scratch, change.shiftId) : undefined;
+        const next = buildShift(scratch, store, change.input, base);
+        targetDate = next.businessDate;
+        memberId = next.memberId;
+        scratch.shifts = scratch.shifts.filter((x) => x.id !== next.id).concat(next);
+      }
+
+      const weekStartDate = storeWeekStart(store, targetDate);
+      const to = addDays(weekStartDate, 6);
+      const beforeReport = computeReport(db, store, visibleShifts(db, me, weekStartDate, to), weekStartDate, to);
+      const afterReport = computeReport(scratch, store, visibleShifts(scratch, me, weekStartDate, to), weekStartDate, to);
+      const { fullAccess } = payrollAccess(db, store, me);
+      return {
+        weekStartDate,
+        before: fullAccess ? beforeReport.totals : null,
+        after: fullAccess ? afterReport.totals : null,
+        warnings: scheduleWarnings(afterReport).filter((w) => w.memberId === memberId),
+      };
     },
   };
 

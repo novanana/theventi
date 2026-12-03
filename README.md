@@ -18,6 +18,7 @@ apps/web/                 Next.js 16 웹앱 (PWA)
   lib/backend.ts          ★ 백엔드 선택 지점 (현재: localStorage → 이후: Supabase)
   lib/hooks.ts            useSession / useQuery / useMutation
   app/                    로그인 · 매장 목록/생성 · 초대 · 매장 화면(하단 탭 5개)
+  components/calendar/    내 근무 · 일간 타임라인(히트맵) · 주간 그리드 · 월간 달력 · 근무 편집 시트 · 요약바
 packages/payroll-engine/  인건비 계산 엔진 (순수 함수, 외부 의존성 없음)
   src/calculate.ts        calculatePayroll(근무, 시급 이력, 규칙, 기간) → 직원별 결과 + 매장·일별 합계
   src/segment.ts          근무를 일반/야간/연장/휴일 구간으로 분해
@@ -28,7 +29,8 @@ packages/shared/          화면·서버 공용 코드
   src/schemas.ts          데이터 모델 + 입력 검증 (zod)
   src/permissions.ts      권한 매트릭스 (→ Supabase RLS 정책의 기준)
   src/data/repository.ts  데이터 접근 인터페이스
-  src/data/local-backend.ts  로컬 구현 (권한 검사 + 감사 로그)
+  src/schedule.ts         근무 시각 계산(자정 넘김) · 시간대별 인원
+  src/data/local-backend.ts  로컬 구현 (권한 검사 + 감사 로그 + 예정 인건비 계산)
 ```
 
 ## 진행 상황
@@ -37,7 +39,7 @@ packages/shared/          화면·서버 공용 코드
 |---|---|---|
 | 1 | 기반: 로그인(임시), 매장·초대·역할, 시급 이력, 권한, 변경 이력, 다크 모드 | ✅ |
 | 2 | 인건비 계산 엔진 (`packages/payroll-engine`) | ✅ (화면 연결은 3단계) |
-| 3 | 스케줄 달력 + 예정 인건비 | |
+| 3 | 스케줄 달력 + 예정 인건비 | ✅ (드래그 편집·반복 템플릿·공휴일은 추후) |
 | 4 | 출퇴근 + 확정 인건비 + 요청함 | |
 | 5 | 정산·명세서·알림 | |
 | 마지막 | Supabase 연결 (`SupabaseRepository`, RLS, 트리거, 실제 인증) | |
