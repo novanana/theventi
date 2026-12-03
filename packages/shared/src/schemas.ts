@@ -31,12 +31,6 @@ export const storeSchema = z.object({
   payCycle: z.enum(["monthly", "biweekly", "weekly"]),
   /** 0=일 ~ 6=토 */
   weekStart: z.number().int().min(0).max(6),
-  visibility: z.object({
-    /** 매니저가 직원 시급·급여를 볼 수 있는지 */
-    managerCanViewWages: z.boolean(),
-    /** 직원에게 매장 총 인건비를 공개할지 */
-    staffCanViewStoreTotal: z.boolean(),
-  }),
   createdAt: z.string(),
 });
 export type Store = z.infer<typeof storeSchema>;
@@ -98,7 +92,7 @@ export const inviteSchema = z.object({
   id: z.string(),
   storeId: z.string(),
   code: z.string(),
-  role: z.enum(["manager", "staff"]),
+  role: z.enum(["manager", "staff", "parttime"]),
   createdBy: z.string(),
   createdAt: z.string(),
   expiresAt: z.string(),
@@ -299,9 +293,7 @@ export const createStoreInputSchema = z.object({
 });
 export type CreateStoreInput = z.input<typeof createStoreInputSchema>;
 
-export const updateStoreInputSchema = createStoreInputSchema.partial().extend({
-  visibility: storeSchema.shape.visibility.partial().optional(),
-});
+export const updateStoreInputSchema = createStoreInputSchema.partial();
 export type UpdateStoreInput = z.input<typeof updateStoreInputSchema>;
 
 export const setWageInputSchema = z.object({
@@ -313,7 +305,7 @@ export const setWageInputSchema = z.object({
 export type SetWageInput = z.input<typeof setWageInputSchema>;
 
 export const updateMemberInputSchema = z.object({
-  role: z.enum(["manager", "staff"]).optional(),
+  role: z.enum(["manager", "staff", "parttime"]).optional(),
   position: z.string().trim().max(20).nullable().optional(),
   deductionType: z.enum(["none", "withholding33"]).optional(),
 });

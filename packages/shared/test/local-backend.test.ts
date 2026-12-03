@@ -33,12 +33,19 @@ describe("permissions matrix", () => {
     expect(can("staff", "schedule.edit")).toBe(false);
   });
 
-  it("wage visibility follows store setting for managers", () => {
-    const store = { visibility: { managerCanViewWages: false, staffCanViewStoreTotal: false } };
-    expect(canViewWage({ userId: "a", role: "staff" }, "a", store)).toBe(true);
-    expect(canViewWage({ userId: "a", role: "staff" }, "b", store)).toBe(false);
-    expect(canViewWage({ userId: "m", role: "manager" }, "b", store)).toBe(false);
-    expect(canViewWage({ userId: "m", role: "manager" }, "b", { visibility: { ...store.visibility, managerCanViewWages: true } })).toBe(true);
+  it("wage visibility: only self and owner", () => {
+    expect(canViewWage({ userId: "a", role: "staff" }, "a")).toBe(true);
+    expect(canViewWage({ userId: "a", role: "parttime" }, "a")).toBe(true);
+    expect(canViewWage({ userId: "a", role: "staff" }, "b")).toBe(false);
+    expect(canViewWage({ userId: "a", role: "parttime" }, "b")).toBe(false);
+    expect(canViewWage({ userId: "m", role: "manager" }, "b")).toBe(false);
+    expect(canViewWage({ userId: "o", role: "owner" }, "b")).toBe(true);
+  });
+
+  it("parttime has the same permissions as staff", () => {
+    for (const action of ["request.create", "schedule.edit", "member.update", "attendance.approve", "request.decide"] as const) {
+      expect(can("parttime", action)).toBe(can("staff", action));
+    }
   });
 });
 
@@ -184,9 +191,8 @@ describe("local backend", () => {
     const me = (await b.repo.getStore(store.id)).membership;
     await expect(b.repo.updateMember(me.id, { role: "staff" })).rejects.toBeInstanceOf(ValidationError);
     await expect(b.repo.deactivateMember(me.id)).rejects.toBeInstanceOf(ValidationError);
-    const updated = await b.repo.updateStore(store.id, { name: "새 이름", visibility: { managerCanViewWages: true } });
+    const updated = await b.repo.updateStore(store.id, { name: "새 이름" });
     expect(updated.name).toBe("새 이름");
-    expect(updated.visibility).toEqual({ managerCanViewWages: true, staffCanViewStoreTotal: false });
 
     const inv = await b.repo.createInvite(store.id, "staff");
     const { member } = await joinAs("직원", "010-3000-0000", inv.code);

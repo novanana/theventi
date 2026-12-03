@@ -1,5 +1,4 @@
 import type { Role } from "./constants";
-import type { Store } from "./schemas";
 
 /**
  * 권한 매트릭스 (PRD #sec-personas-roles-permissions)
@@ -44,8 +43,10 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "request.create",
     "request.decide",
   ]),
-  // 교대·휴무 요청은 매니저·직원 (PRD 3.2). 출퇴근·정정 요청은 본인 기록이라 모든 멤버 가능
+  // 교대·휴무 요청은 매니저·직원·알바 (PRD 3.2). 근무 기록·정정 요청은 본인 기록이라 모든 멤버 가능
   staff: new Set<Action>(["request.create"]),
+  // 알바는 직원과 권한이 같다
+  parttime: new Set<Action>(["request.create"]),
 };
 
 export function can(role: Role, action: Action): boolean {
@@ -57,17 +58,14 @@ export interface Viewer {
   role: Role;
 }
 
-/** 시급·급여 열람: 본인, 사장님, (설정 시) 매니저 */
-export function canViewWage(viewer: Viewer, targetUserId: string, store: Pick<Store, "visibility">): boolean {
-  if (viewer.userId === targetUserId) return true;
-  if (viewer.role === "owner") return true;
-  if (viewer.role === "manager") return store.visibility.managerCanViewWages;
-  return false;
+/** 시급·급여 열람: 본인과 사장님만 (공개 범위는 사장님에게만) */
+export function canViewWage(viewer: Viewer, targetUserId: string): boolean {
+  return viewer.userId === targetUserId || viewer.role === "owner";
 }
 
 /** 연락처 열람: 본인, 사장님, 매니저 */
 export function canViewPhone(viewer: Viewer, targetUserId: string): boolean {
-  return viewer.userId === targetUserId || viewer.role !== "staff";
+  return viewer.userId === targetUserId || viewer.role === "owner" || viewer.role === "manager";
 }
 
 export class PermissionError extends Error {

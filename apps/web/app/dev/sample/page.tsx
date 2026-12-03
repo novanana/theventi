@@ -2,15 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { addDays, todayInTz } from "@theventi/shared";
+import { ROLE_LABEL, addDays, todayInTz } from "@theventi/shared";
 import { getBackend } from "@/lib/backend";
 import { Button, Card, ErrorText } from "@/components/ui";
 
-const PEOPLE = [
-  { name: "김민지", phone: "010-0000-0101", position: "홀", wage: 10320, days: [1, 2, 3, 4, 5], start: "08:00", end: "14:00", br: 30 },
-  { name: "이준호", phone: "010-0000-0102", position: "주방", wage: 11000, days: [1, 2, 4, 6], start: "12:00", end: "17:00", br: 30 },
-  { name: "박서연", phone: "010-0000-0103", position: "바", wage: 10500, days: [2, 3, 5, 6, 0], start: "14:00", end: "22:00", br: 60 },
-  { name: "최유나", phone: "010-0000-0104", position: "홀", wage: 10320, days: [1, 3, 5, 6], start: "17:00", end: "22:00", br: 30 },
+const PEOPLE: Array<{ name: string; role: "manager" | "staff" | "parttime"; phone: string; position: string; wage: number; days: number[]; start: string; end: string; br: number }> = [
+  { name: "김민지", role: "manager", phone: "010-0000-0101", position: "홀", wage: 10320, days: [1, 2, 3, 4, 5], start: "08:00", end: "14:00", br: 30 },
+  { name: "이준호", role: "staff", phone: "010-0000-0102", position: "주방", wage: 11000, days: [1, 2, 4, 6], start: "12:00", end: "17:00", br: 30 },
+  { name: "박서연", role: "parttime", phone: "010-0000-0103", position: "바", wage: 10500, days: [2, 3, 5, 6, 0], start: "14:00", end: "22:00", br: 60 },
+  { name: "최유나", role: "parttime", phone: "010-0000-0104", position: "홀", wage: 10320, days: [1, 3, 5, 6], start: "17:00", end: "22:00", br: 30 },
 ];
 const OWNER = { name: "사장님(샘플)", phone: "010-0000-0100" };
 
@@ -45,18 +45,23 @@ export default function SamplePage() {
       await as(OWNER);
       const store = await repo.createStore({ name: "더벤티 샘플점", businessHours: { open: "08:00", close: "22:00" }, employeeScale: "5plus", payCycle: "monthly", weekStart: 1 });
       say(`매장 만들기: ${store.name}`);
-      const inv = await repo.createInvite(store.id, "staff");
+      const invites = {
+        manager: await repo.createInvite(store.id, "manager"),
+        staff: await repo.createInvite(store.id, "staff"),
+        parttime: await repo.createInvite(store.id, "parttime"),
+      };
       const ids: string[] = [];
       for (const p of PEOPLE) {
         await as(p);
-        ids.push((await repo.acceptInvite(inv.code)).id);
+        ids.push((await repo.acceptInvite(invites[p.role].code)).id);
       }
-      say(`직원 ${PEOPLE.length}명 참여`);
+      say("매니저 1 · 직원 1 · 알바 2명 참여");
       await as(OWNER);
       for (let i = 0; i < PEOPLE.length; i++) {
         const p = PEOPLE[i];
         await repo.setWage({ memberId: ids[i], hourlyWage: p.wage, effectiveFrom: "2026-01-01" });
-        await repo.updateMember(ids[i], { position: p.position, deductionType: i === 2 ? "withholding33" : "none" });
+        // 알바는 초대할 때 3.3% 공제가 기본으로 들어가요
+        await repo.updateMember(ids[i], { position: p.position });
         await repo.setFixedSchedule(ids[i], { from: prevFirst, slots: p.days.map((weekday) => ({ weekday, start: p.start, end: p.end, breakMinutes: p.br })) });
       }
       say(`고정 스케줄 입력 (${prevFirst}부터)`);
@@ -117,7 +122,7 @@ export default function SamplePage() {
           </li>
           {PEOPLE.map((p) => (
             <li key={p.phone}>
-              {p.name} {p.phone}
+              {p.name} ({ROLE_LABEL[p.role]}) {p.phone}
             </li>
           ))}
         </ul>

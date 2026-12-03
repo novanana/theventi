@@ -8,38 +8,7 @@ import { getBackend } from "@/lib/backend";
 import { useMutation } from "@/lib/hooks";
 import { useStore } from "@/components/store-context";
 import { StoreForm } from "@/components/store-form";
-import { Button, Card, ErrorText, SectionTitle } from "@/components/ui";
-
-function Toggle({
-  label,
-  description,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <label className="flex items-start gap-3 py-3">
-      <span className="flex-1">
-        <span className="block text-[15px] font-medium">{label}</span>
-        <span className="block text-xs text-muted">{description}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        className="mt-1 h-5 w-5 accent-[var(--accent)]"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-    </label>
-  );
-}
+import { Button, Card, SectionTitle } from "@/components/ui";
 
 function NavRow({ href, label, sub }: { href: string; label: string; sub: string }) {
   return (
@@ -97,23 +66,12 @@ export default function SettingsPage() {
       </Card>
 
       <SectionTitle>공개 범위</SectionTitle>
-      <Card className="divide-y divide-border py-1">
-        <Toggle
-          label="매니저에게 직원 시급·급여 공개"
-          description="끄면 사장님과 본인만 볼 수 있어요."
-          checked={store.visibility.managerCanViewWages}
-          disabled={!isOwner || update.pending}
-          onChange={(v) => update.run({ visibility: { managerCanViewWages: v } })}
-        />
-        <Toggle
-          label="직원에게 매장 총 인건비 공개"
-          description="개인별 시급은 공개되지 않아요. (인건비 화면은 4단계)"
-          checked={store.visibility.staffCanViewStoreTotal}
-          disabled={!isOwner || update.pending}
-          onChange={(v) => update.run({ visibility: { staffCanViewStoreTotal: v } })}
-        />
+      <Card className="space-y-1 text-sm">
+        <p>
+          <b>다른 사람의 시급·급여, 매장 총 인건비는 사장님만</b> 볼 수 있어요.
+        </p>
+        <p className="text-muted">매니저·직원·알바는 본인 시급과 급여만 봐요. 연락처는 사장님과 매니저가 볼 수 있어요.</p>
       </Card>
-      <ErrorText>{update.error}</ErrorText>
 
       <SectionTitle>계정</SectionTitle>
       <div className="flex gap-2">

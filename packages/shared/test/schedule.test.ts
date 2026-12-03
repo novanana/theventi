@@ -175,14 +175,35 @@ describe("스케줄 (로컬 백엔드)", () => {
     expect(mine.members[0].totals.basePay).toBe(36120);
   });
 
-  it("직원에게 매장 합계 공개 설정", async () => {
-    await b.repo.updateStore(storeId, { visibility: { staffCanViewStoreTotal: true } });
-    await b.repo.createShift(storeId, shift(staff2MemberId, MON, "13:00", "17:00", { breakMinutes: 30 }));
+  it("매니저·알바도 다른 사람 급여와 매장 합계는 못 본다", async () => {
+    const mInv = await b.repo.createInvite(storeId, "manager");
+    const pInv = await b.repo.createInvite(storeId, "parttime");
+    await signInAs("010-2000-0000");
+    const manager = await b.repo.acceptInvite(mInv.code);
+    await signInAs("010-4000-0000");
+    const pt = await b.repo.acceptInvite(pInv.code);
+    expect(pt).toMatchObject({ role: "parttime", deductionType: "withholding33" });
+    await signInAs(OWNER);
+    await b.repo.setWage({ memberId: manager.id, hourlyWage: 13000, effectiveFrom: "2026-01-01" });
+    await b.repo.createShift(storeId, shift(staffMemberId, MON, "09:00", "13:00", { breakMinutes: 30 }));
+    await b.repo.createShift(storeId, shift(manager.id, MON, "13:00", "17:00"));
     await b.repo.publishWeek(storeId, MON);
-    await signInAs(STAFF);
-    const r = await b.repo.getPlannedPayroll(storeId, MON, MON);
-    expect(r.storeTotals?.basePay).toBe(42000);
-    expect(r.members).toHaveLength(0);
+
+    await signInAs("010-2000-0000");
+    const m = await b.repo.getPlannedPayroll(storeId, MON, MON);
+    expect(m.fullAccess).toBe(false);
+    expect(m.storeTotals).toBeNull();
+    expect(m.members.map((x) => x.memberId)).toEqual([manager.id]);
+    const list = await b.repo.listMembers(storeId);
+    expect(list.find((x) => x.member.id === staffMemberId)?.currentWage).toBeUndefined();
+    expect(list.find((x) => x.member.id === staffMemberId)?.user.phone).not.toBeNull();
+
+    await signInAs("010-4000-0000");
+    const p = await b.repo.getPlannedPayroll(storeId, MON, MON);
+    expect(p.storeTotals).toBeNull();
+    expect(p.members).toHaveLength(0);
+    const list2 = await b.repo.listMembers(storeId);
+    expect(list2.find((x) => x.member.id === staffMemberId)?.user.phone).toBeNull();
   });
 
   it("주 단위 계산은 기간 밖 같은 주 근무도 반영 (주휴)", async () => {

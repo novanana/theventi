@@ -454,11 +454,12 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     const viewer = { userId: me.userId, role: me.role };
     const visibleMembers = new Set(
       db.members
-        .filter((m) => m.storeId === store.id && canViewWage(viewer, m.userId, store))
+        .filter((m) => m.storeId === store.id && canViewWage(viewer, m.userId))
         .map((m) => m.id),
     );
-    const fullAccess = me.role === "owner" || (me.role === "manager" && store.visibility.managerCanViewWages);
-    const storeTotal = fullAccess || store.visibility.staffCanViewStoreTotal;
+    // 다른 사람의 급여·매장 총 인건비는 사장님만
+    const fullAccess = me.role === "owner";
+    const storeTotal = fullAccess;
     return { visibleMembers, fullAccess, storeTotal };
   };
 
@@ -714,7 +715,6 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           id: newId(),
           ownerId: userId,
           timezone: DEFAULT_TIMEZONE,
-          visibility: { managerCanViewWages: false, staffCanViewStoreTotal: false },
           createdAt: iso(),
           ...data,
         };
@@ -743,9 +743,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         assertCan(me, "store.update");
         const store = storeById(db, storeId);
         const before = structuredClone(store);
-        const { visibility, ...rest } = data;
-        Object.assign(store, rest);
-        if (visibility) store.visibility = { ...store.visibility, ...visibility };
+        Object.assign(store, data);
         audit(db, { storeId, entity: "store", entityId: storeId, action: "update", before, after: store });
         return store;
       });
@@ -757,7 +755,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       const store = storeById(db, storeId);
       const viewer = { userId: me.userId, role: me.role };
       const date = today(store);
-      const roleOrder = { owner: 0, manager: 1, staff: 2 } as const;
+      const roleOrder = { owner: 0, manager: 1, staff: 2, parttime: 3 } as const;
       return db.members
         .filter((m) => m.storeId === storeId && m.status === "active")
         .map((member): MemberView => {
@@ -769,7 +767,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
               name: user.name,
               phone: canViewPhone(viewer, user.id) ? user.phone : null,
             },
-            currentWage: canViewWage(viewer, user.id, store) ? currentWageOf(db, member.id, date) : undefined,
+            currentWage: canViewWage(viewer, user.id) ? currentWageOf(db, member.id, date) : undefined,
           };
         })
         .sort((a, b) => roleOrder[a.member.role] - roleOrder[b.member.role] || a.member.joinedAt.localeCompare(b.member.joinedAt));
@@ -946,7 +944,8 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             role: invite.role,
             color: nextColor(db, invite.storeId),
             position: null,
-            deductionType: "none",
+            // 알바는 3.3% 원천징수를 기본으로 (직원 관리에서 바꿀 수 있음)
+            deductionType: invite.role === "parttime" ? "withholding33" : "none",
             status: "active",
             joinedAt: iso(),
           };
@@ -1016,7 +1015,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       const target = memberById(db, memberId);
       const me = membershipOf(db, target.storeId);
       const store = storeById(db, target.storeId);
-      if (!canViewWage({ userId: me.userId, role: me.role }, target.userId, store)) throw new PermissionError();
+      if (!canViewWage({ userId: me.userId, role: me.role }, target.userId)) throw new PermissionError();
       return db.wageRates
         .filter((r) => r.memberId === memberId)
         .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
@@ -1033,7 +1032,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         .filter((l) => all || l.subjectUserId === me.userId || l.actorId === me.userId)
         .map((l) => {
           // 시급 열람 권한이 없는 사람에게는 금액을 가린다
-          if (l.entity === "wage_rate" && l.subjectUserId && !canViewWage(viewer, l.subjectUserId, store)) {
+          if (l.entity === "wage_rate" && l.subjectUserId && !canViewWage(viewer, l.subjectUserId)) {
             return { ...l, before: null, after: null, reason: "(시급 정보 비공개)" };
           }
           return l;

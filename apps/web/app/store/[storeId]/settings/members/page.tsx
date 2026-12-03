@@ -62,13 +62,16 @@ function InviteSection() {
       <SectionTitle>초대</SectionTitle>
       <Card>
         <p className="text-sm text-muted">초대 코드나 링크를 직원에게 보내 주세요. 7일 동안 여러 명이 사용할 수 있어요.</p>
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => create.run("staff")} disabled={create.pending}>
-            + 직원 초대 코드
+            + 직원 초대
+          </Button>
+          <Button size="sm" onClick={() => create.run("parttime")} disabled={create.pending}>
+            + 알바 초대
           </Button>
           {can("member.invite.manager") && (
             <Button size="sm" variant="secondary" onClick={() => create.run("manager")} disabled={create.pending}>
-              + 매니저 초대 코드
+              + 매니저 초대
             </Button>
           )}
         </div>
@@ -177,7 +180,8 @@ function MemberDetail({ view, isSelf }: { view: MemberView; isSelf: boolean }) {
         <div className="grid grid-cols-2 gap-2">
           {!isOwner && (
             <Field label="역할">
-              <Select value={view.member.role} onChange={(e) => update.run({ role: e.target.value as "manager" | "staff" })}>
+              <Select value={view.member.role} onChange={(e) => update.run({ role: e.target.value as Exclude<Role, "owner"> })}>
+                <option value="parttime">알바</option>
                 <option value="staff">직원</option>
                 <option value="manager">매니저</option>
               </Select>
@@ -290,7 +294,7 @@ export default function MembersPage() {
         </Card>
       )}
       <p className="mt-3 px-1 text-xs text-muted">
-        시급은 본인과 사장님{store.visibility.managerCanViewWages ? ", 매니저" : ""}만 볼 수 있어요. 모든 변경은 변경 이력에 기록됩니다.
+        시급·급여는 본인과 사장님만 볼 수 있어요. 모든 변경은 변경 이력에 기록됩니다.
       </p>
     </div>
   );

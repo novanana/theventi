@@ -1,10 +1,12 @@
-export const ROLES = ["owner", "manager", "staff"] as const;
+/** staff: 직원(정규), parttime: 알바. 둘은 앱 권한이 같고 구분만 다르다 */
+export const ROLES = ["owner", "manager", "staff", "parttime"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
   owner: "사장님",
   manager: "매니저",
   staff: "직원",
+  parttime: "알바",
 };
 
 export const DEFAULT_TIMEZONE = "Asia/Seoul";
