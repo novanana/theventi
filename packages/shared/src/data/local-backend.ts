@@ -23,6 +23,8 @@ import {
   createStoreInputSchema,
   setWageInputSchema,
   shiftInputSchema,
+  fixedScheduleSchema,
+  type FixedSlot,
   signInInputSchema,
   updateMemberInputSchema,
   updateStoreInputSchema,
@@ -161,6 +163,8 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         return [{ ...rest, status: old.status === "approved" ? "approved" : "pending", startAt: isoToLocal(clockInAt, tz, "floor"), endAt: isoToLocal(clockOutAt, tz, "ceil") } as AttendanceRecord];
       });
       db.requests ??= [];
+      // 고정 스케줄 → 주별 근무 자동 채움 (변경분만 저장, 알림은 보내지 않음: 읽기마다 같은 결과)
+      if (materializeFixed(db)) storage.setItem(DB_KEY, JSON.stringify(db));
       return db;
     } catch {
       return emptyDb();
@@ -325,6 +329,65 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     };
   };
 
+  /* --------------------------- 고정 스케줄 --------------------------- */
+
+  /** 고정 스케줄을 오늘 기준 몇 주 뒤까지 채울지 */
+  const FIXED_WEEKS_AHEAD = 2;
+  const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+
+  const fixedShift = (store: Store, sch: Schedule, m: StoreMember, date: string, slot: FixedSlot): Shift => {
+    const { startAt, endAt } = shiftTimes({ businessDate: date, start: slot.start, end: slot.end });
+    const t = iso();
+    return {
+      id: newId(),
+      storeId: store.id,
+      scheduleId: sch.id,
+      memberId: m.id,
+      businessDate: date,
+      startAt,
+      endAt,
+      breakMinutes: slot.breakMinutes,
+      position: m.position,
+      note: null,
+      isHolidayWork: false,
+      source: "fixed",
+      createdAt: t,
+      createdBy: "system",
+      updatedAt: t,
+    };
+  };
+
+  /** 그 주에 아직 고정 스케줄을 채우지 않은 직원의 근무를 만든다. 바뀐 게 있으면 true */
+  const materializeFixed = (db: DbState): boolean => {
+    let changed = false;
+    for (const store of db.stores) {
+      const members = db.members.filter((m) => m.storeId === store.id && m.status === "active" && m.fixedSchedule?.slots.length);
+      if (members.length === 0) continue;
+      const lastWeek = addDays(storeWeekStart(store, today(store)), 7 * FIXED_WEEKS_AHEAD);
+      for (const m of members) {
+        const fs = m.fixedSchedule!;
+        for (let w = storeWeekStart(store, fs.from); w <= lastWeek; w = addDays(w, 7)) {
+          const existing = db.schedules.find((x) => x.storeId === store.id && x.weekStartDate === w);
+          if (existing?.fixedApplied?.includes(m.id)) continue;
+          const isNew = !existing || !db.shifts.some((x) => x.scheduleId === existing.id);
+          const sch = ensureSchedule(db, store.id, w);
+          // 비어 있던 주는 바로 게시 (고정 스케줄은 매주 따로 게시할 필요 없게)
+          if (isNew && sch.status === "draft") Object.assign(sch, { status: "published", publishedAt: iso(), publishedBy: null });
+          for (let d = 0; d < 7; d++) {
+            const date = addDays(w, d);
+            const slot = fs.slots.find((x) => x.weekday === weekdayOf(date));
+            if (!slot || date < fs.from) continue;
+            if (db.shifts.some((x) => x.memberId === m.id && x.businessDate === date)) continue;
+            db.shifts.push(fixedShift(store, sch, m, date, slot));
+          }
+          sch.fixedApplied = [...(sch.fixedApplied ?? []), m.id];
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  };
+
   /** 기간과 겹치는 주 전체 근무로 계산해야 주 40h 연장·주휴가 정확하다 */
   const computeReport = (
     db: DbState,
@@ -443,16 +506,19 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     r.startAt = startAt;
     r.endAt = endAt;
     r.breakMinutes = data.breakMinutes;
+    delete r.absent; // 시간을 넣으면 결근이 아니다
     if (!r.flags.includes("edited")) r.flags = [...r.flags, "edited"];
   };
 
   /** 그날 게시된 내 근무 중 시작 시각이 가장 가까운 것 */
-  const matchShift = (db: DbState, memberId: string, businessDate: string, startAt: string): Shift | null => {
+  const matchShift = (db: DbState, memberId: string, businessDate: string, startAt: string, selfId?: string): Shift | null => {
     const published = publishedScheduleIds(db, db.members.find((m) => m.id === memberId)!.storeId);
     const m = localMinutes(startAt);
+    // 이미 다른 기록이 달린 근무는 건너뛴다
+    const taken = new Set(db.attendance.filter((r) => r.id !== selfId && r.shiftId).map((r) => r.shiftId));
     return (
       db.shifts
-        .filter((s) => s.memberId === memberId && s.businessDate === businessDate && published.has(s.scheduleId))
+        .filter((s) => s.memberId === memberId && s.businessDate === businessDate && published.has(s.scheduleId) && !taken.has(s.id))
         .sort((a, b) => Math.abs(m - localMinutes(a.startAt)) - Math.abs(m - localMinutes(b.startAt)))[0] ?? null
     );
   };
@@ -465,6 +531,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       (r) =>
         r.memberId === memberId &&
         r.id !== selfId &&
+        !r.absent &&
         localMinutes(r.startAt) < localMinutes(endAt) &&
         localMinutes(r.endAt) > localMinutes(startAt),
     );
@@ -611,6 +678,53 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           subjectUserId: target.userId,
           before,
           after: target,
+        });
+        return target;
+      });
+    },
+
+    async setFixedSchedule(memberId, input) {
+      return tx((db) => {
+        const target = memberById(db, memberId);
+        const me = membershipOf(db, target.storeId);
+        assertCan(me, "schedule.edit");
+        if (target.status !== "active") throw new ValidationError("재직 중인 직원만 설정할 수 있어요");
+        const data = input ? parse(fixedScheduleSchema, input) : null;
+        const store = storeById(db, target.storeId);
+        const t = today(store);
+        if (data && data.from < addDays(t, -62)) throw new ValidationError("시작일은 최근 두 달 안에서 골라 주세요");
+        const before = structuredClone(target);
+        const nowLocal = isoToLocal(iso(), store.timezone);
+        const linked = new Set(db.attendance.map((r) => r.shiftId));
+
+        // 아직 시작 전인 자동 생성 근무는 지우고 새 고정 스케줄로 다시 채운다
+        db.shifts = db.shifts.filter(
+          (x) => !(x.memberId === target.id && x.source === "fixed" && x.startAt > nowLocal && !linked.has(x.id)),
+        );
+        target.fixedSchedule = data && data.slots.length ? data : null;
+        if (target.fixedSchedule) {
+          const fs = target.fixedSchedule;
+          for (const sch of db.schedules) {
+            if (sch.storeId !== store.id || sch.weekStartDate < storeWeekStart(store, t) || !sch.fixedApplied?.includes(target.id)) continue;
+            for (let d = 0; d < 7; d++) {
+              const date = addDays(sch.weekStartDate, d);
+              const slot = fs.slots.find((x) => x.weekday === weekdayOf(date));
+              if (!slot || date < fs.from || db.shifts.some((x) => x.memberId === target.id && x.businessDate === date)) continue;
+              const shift = fixedShift(store, sch, target, date, slot);
+              if (shift.startAt > nowLocal) db.shifts.push(shift);
+            }
+          }
+          materializeFixed(db);
+        }
+        audit(db, {
+          storeId: target.storeId,
+          entity: "member",
+          entityId: target.id,
+          action: "update",
+          subjectUserId: target.userId,
+          before,
+          after: target,
+          reason: target.fixedSchedule ? "고정 스케줄 설정" : "고정 스케줄 해제",
         });
         return target;
       });
@@ -856,7 +970,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         assertCan(me, "schedule.edit");
         const before = structuredClone(current);
         const next = buildShift(db, storeById(db, current.storeId), input, current);
-        Object.assign(current, next);
+        Object.assign(current, next, { source: "manual" });
         const member = memberById(db, current.memberId);
         audit(db, {
           storeId: current.storeId,
@@ -942,6 +1056,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             businessDate: addDays(s.businessDate, days),
             startAt: `${addDays(s.startAt.slice(0, 10), days)}${s.startAt.slice(10)}`,
             endAt: `${addDays(s.endAt.slice(0, 10), days)}${s.endAt.slice(10)}`,
+            source: "manual",
             createdAt: t,
             createdBy: me.userId,
             updatedAt: t,
@@ -1056,17 +1171,105 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       });
     },
 
+    async addAttendanceFor(storeId, memberId, input) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "attendance.approve");
+        if (memberId === me.id && me.role !== "owner") throw new PermissionError("본인 기록은 직접 입력해 주세요");
+        const target = activeMemberOf(db, storeId, memberId);
+        if (!input.reason?.trim()) throw new ValidationError("추가 사유를 입력해 주세요");
+        const store = storeById(db, storeId);
+        const { data, startAt, endAt } = attendanceTimes(input);
+        checkAttendance(db, store, target.id, startAt, endAt);
+        const shift = matchShift(db, target.id, data.businessDate, startAt);
+        const t = iso();
+        const record: AttendanceRecord = {
+          id: newId(),
+          storeId,
+          memberId: target.id,
+          shiftId: shift?.id ?? null,
+          businessDate: data.businessDate,
+          startAt,
+          endAt,
+          breakMinutes: data.breakMinutes,
+          status: "approved",
+          flags: [...evaluateAttendance({ startAt, endAt }, shift).filter((f) => f === "no_shift"), "edited"],
+          approvedBy: me.userId,
+          approvedAt: t,
+          createdAt: t,
+          updatedAt: t,
+        };
+        db.attendance.push(record);
+        audit(db, {
+          storeId,
+          entity: "attendance",
+          entityId: record.id,
+          action: "create",
+          subjectUserId: target.userId,
+          after: record,
+          reason: input.reason.trim(),
+        });
+        return record;
+      });
+    },
+
+    async reportAbsence(shiftId, reason) {
+      return tx((db) => {
+        const shift = shiftById(db, shiftId);
+        const me = membershipOf(db, shift.storeId);
+        const own = shift.memberId === me.id;
+        if (!own) {
+          assertCan(me, "attendance.approve");
+          if (!reason?.trim()) throw new ValidationError("결근 처리 사유를 입력해 주세요");
+        }
+        if (!publishedScheduleIds(db, shift.storeId).has(shift.scheduleId)) throw new ValidationError("게시된 근무만 결근으로 기록할 수 있어요");
+        const store = storeById(db, shift.storeId);
+        if (shift.businessDate > today(store)) throw new ValidationError("앞으로의 근무는 요청함에서 휴무 요청해 주세요");
+        if (db.attendance.some((r) => r.shiftId === shift.id)) throw new ValidationError("이 근무에 이미 기록이 있어요");
+        const t = iso();
+        const record: AttendanceRecord = {
+          id: newId(),
+          storeId: shift.storeId,
+          memberId: shift.memberId,
+          shiftId: shift.id,
+          businessDate: shift.businessDate,
+          startAt: shift.startAt,
+          endAt: shift.endAt,
+          breakMinutes: 0,
+          absent: true,
+          status: "approved",
+          flags: own ? [] : ["edited"],
+          approvedBy: own ? null : me.userId,
+          approvedAt: t,
+          createdAt: t,
+          updatedAt: t,
+        };
+        db.attendance.push(record);
+        audit(db, {
+          storeId: shift.storeId,
+          entity: "attendance",
+          entityId: record.id,
+          action: "create",
+          subjectUserId: userIdOfMember(db, shift.memberId),
+          after: record,
+          reason: reason?.trim() || "결근",
+        });
+        return record;
+      });
+    },
+
     async updateAttendance(recordId, input) {
       return tx((db) => {
         const record = attendanceById(db, recordId);
         const me = membershipOf(db, record.storeId);
         if (record.memberId !== me.id) throw new PermissionError("내 기록만 고칠 수 있어요");
         if (record.status === "approved") throw new ValidationError("확정된 기록은 정정 요청으로 바꿀 수 있어요");
+        if (record.absent) throw new ValidationError("결근 기록은 지우고 다시 입력해 주세요");
         const store = storeById(db, record.storeId);
         const { data, startAt, endAt } = attendanceTimes(input);
         checkAttendance(db, store, me.id, startAt, endAt, record.id);
         const before = structuredClone(record);
-        const shift = matchShift(db, me.id, data.businessDate, startAt);
+        const shift = matchShift(db, me.id, data.businessDate, startAt, record.id);
         const flags = evaluateAttendance({ startAt, endAt }, shift);
         const t = iso();
         Object.assign(record, {
@@ -1137,7 +1340,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       tx((db) => {
         const record = attendanceById(db, recordId);
         const me = membershipOf(db, record.storeId);
-        const ownPending = record.memberId === me.id && record.status === "pending";
+        const ownPending = record.memberId === me.id && (record.status === "pending" || !!record.absent);
         if (!ownPending) {
           assertCan(me, "attendance.approve");
           if (!reason?.trim()) throw new ValidationError("삭제 사유를 입력해 주세요");
@@ -1182,9 +1385,14 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       const schedule = db.shifts.filter(
         (s) => s.storeId === storeId && published.has(s.scheduleId) && s.businessDate >= range.from && s.businessDate <= range.to,
       );
-      const entries = db.attendance
-        .filter((r) => r.storeId === storeId && r.status === "approved" && r.businessDate >= range.from && r.businessDate <= range.to)
-        .map((r) => attendanceToEntry(db, r));
+      const records = db.attendance.filter((r) => r.storeId === storeId && r.businessDate >= range.from && r.businessDate <= range.to);
+      // 끝난 근무 중 기록이 없는 것 = 스케줄대로 일함
+      const nowLocal = isoToLocal(iso(), store.timezone);
+      const linked = new Set(db.attendance.filter((r) => r.storeId === storeId).map((r) => r.shiftId));
+      const entries = [
+        ...records.filter((r) => r.status === "approved" && !r.absent).map((r) => attendanceToEntry(db, r)),
+        ...schedule.filter((s) => s.endAt <= nowLocal && !linked.has(s.id)).map(shiftToEntry),
+      ];
       const report = computeReport(db, store, schedule, from, cutoff, entries);
       const result: ActualPayroll = {
         period: { from, to },

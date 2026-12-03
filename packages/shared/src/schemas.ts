@@ -41,6 +41,33 @@ export const storeSchema = z.object({
 });
 export type Store = z.infer<typeof storeSchema>;
 
+const hm = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+
+/** 고정 스케줄의 요일별 근무 (weekday: 0=일 … 6=토). 종료가 시작 이하이면 다음 날 종료 */
+export const fixedSlotSchema = z
+  .object({
+    weekday: z.number().int().min(0).max(6),
+    start: hhmm,
+    end: hhmm,
+    breakMinutes: z.number().int().min(0).max(600),
+  })
+  .refine((v) => hm(v.start) % 15 === 0 && hm(v.end) % 15 === 0, { message: "시각은 15분 단위로 입력해 주세요" })
+  .refine((v) => v.start !== v.end, { message: "시작과 종료 시각이 같아요" })
+  .refine((v) => v.breakMinutes < (hm(v.end) - hm(v.start) + 1440) % 1440, { message: "휴게시간이 근무시간보다 길어요" });
+export type FixedSlot = z.infer<typeof fixedSlotSchema>;
+
+/**
+ * 직원별 고정 스케줄. from 이 속한 주부터 매주 근무로 자동 채워져 게시된다 (오늘 기준 2주 뒤까지).
+ * 주별로 바뀌는 건 달력에서 그 주 근무만 고치면 된다.
+ */
+export const fixedScheduleSchema = z.object({
+  from: isoDate,
+  slots: z.array(fixedSlotSchema).max(7).refine((s) => new Set(s.map((x) => x.weekday)).size === s.length, {
+    message: "요일마다 하나씩 입력해 주세요",
+  }),
+});
+export type FixedSchedule = z.infer<typeof fixedScheduleSchema>;
+
 export const storeMemberSchema = z.object({
   id: z.string(),
   storeId: z.string(),
@@ -51,6 +78,7 @@ export const storeMemberSchema = z.object({
   deductionType: z.enum(["none", "withholding33"]),
   status: z.enum(["active", "inactive"]),
   joinedAt: z.string(),
+  fixedSchedule: fixedScheduleSchema.nullable().optional(),
 });
 export type StoreMember = z.infer<typeof storeMemberSchema>;
 
@@ -89,6 +117,8 @@ export const scheduleSchema = z.object({
   publishedAt: z.string().nullable(),
   publishedBy: z.string().nullable(),
   createdAt: z.string(),
+  /** 이 주에 고정 스케줄을 이미 채운 직원 (지운 근무가 다시 생기지 않게) */
+  fixedApplied: z.array(z.string()).optional(),
 });
 export type Schedule = z.infer<typeof scheduleSchema>;
 
@@ -110,6 +140,8 @@ export const shiftSchema = z.object({
   position: z.string().nullable(),
   note: z.string().nullable(),
   isHolidayWork: z.boolean(),
+  /** fixed: 고정 스케줄에서 자동 생성 (수정하면 manual) */
+  source: z.enum(["fixed", "manual"]).optional(),
   createdAt: z.string(),
   createdBy: z.string(),
   updatedAt: z.string(),
@@ -119,7 +151,8 @@ export type Shift = z.infer<typeof shiftSchema>;
 /* ---------- 4단계: 출퇴근 · 요청 ---------- */
 
 /**
- * 근무 기록 (PRD 8.1 변경: 출퇴근 버튼 대신 직원이 실제 근무시간을 직접 입력).
+ * 근무 기록 (PRD 8.1 변경): 게시된 근무는 끝나면 스케줄대로 일한 것으로 본다(기록 없음 = 스케줄대로).
+ * 직원은 달라진 것만 기록한다: 시간 변동, 결근(absent), 스케줄 외 근무.
  * 시각은 근무와 같이 매장 현지 시각(YYYY-MM-DDTHH:mm)으로 저장한다.
  * - pending: 확인 필요 (스케줄과 차이가 기준 이상이거나 스케줄 없음) → 사장님·매니저 승인
  * - approved: 확정. 확정 인건비 계산에 들어간다. 이후 변경은 정정 요청으로만
@@ -136,6 +169,8 @@ export const attendanceRecordSchema = z.object({
   startAt: localDateTime,
   endAt: localDateTime,
   breakMinutes: z.number().int().min(0),
+  /** 결근: 연결된 근무를 하지 않음 (근무시간 0) */
+  absent: z.boolean().optional(),
   status: z.enum(["pending", "approved"]),
   flags: z.array(attendanceFlagSchema),
   approvedBy: z.string().nullable(),

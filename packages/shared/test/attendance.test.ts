@@ -170,6 +170,20 @@ describe("출퇴근 · 요청 (로컬 백엔드)", () => {
     await b.repo.deleteAttendance(rec.id, "중복 입력");
   });
 
+  it("사장님은 누락된 기록을 대신 추가 (사유 필수, 바로 확정)", async () => {
+    at(`${MON}T20:00`);
+    await as(STAFF);
+    await expect(b.repo.addAttendanceFor(storeId, staffId, { ...work(MON, "09:00", "13:00"), reason: "x" })).rejects.toBeInstanceOf(PermissionError);
+    await as(OWNER);
+    await expect(b.repo.addAttendanceFor(storeId, staffId, { ...work(MON, "09:00", "13:00"), reason: " " })).rejects.toThrow("사유");
+    const rec = await b.repo.addAttendanceFor(storeId, staffId, { ...work(MON, "09:00", "13:00"), reason: "기록 누락 확인" });
+    expect(rec).toMatchObject({ status: "approved", memberId: staffId, flags: ["edited"] });
+    expect(rec.shiftId).not.toBeNull();
+    await expect(b.repo.addAttendanceFor(storeId, staffId, { ...work(MON, "12:00", "14:00"), reason: "x" })).rejects.toThrow("이미 기록");
+    const pay = await b.repo.getActualPayroll(storeId, MON, MON);
+    expect(pay.storeTotals?.workMinutes).toBe(210);
+  });
+
   it("직원은 본인 기록만 본다", async () => {
     at(`${MON}T20:00`);
     await as(STAFF);
@@ -202,23 +216,57 @@ describe("출퇴근 · 요청 (로컬 백엔드)", () => {
     expect(after.flags).toContain("edited");
   });
 
-  it("확정 주휴: 스케줄된 날 기록이 없으면 없음, 채우면 발생", async () => {
-    await as(STAFF);
-    at("2026-12-14T10:00");
-    for (const d of ["07", "08", "09", "10"]) await b.repo.submitAttendance(storeId, work(`2026-12-${d}`, "09:00", "13:00"));
+  it("기록이 없으면 스케줄대로 일한 것으로 확정 (끝난 근무만)", async () => {
     await as(OWNER);
+    at(`2026-12-09T11:00`);
     let pay = await b.repo.getActualPayroll(storeId, MON, "2026-12-13");
-    expect(pay.members.find((m) => m.memberId === staffId)!.weeklyHoliday[0]).toMatchObject({
-      eligible: false,
-      reason: "absent",
-      absentDates: ["2026-12-11"],
-    });
-    await as(STAFF);
-    await b.repo.submitAttendance(storeId, work("2026-12-11", "09:00", "13:00"));
-    await as(OWNER);
+    // 월·화 끝남, 수(진행 중)는 아직 → 2 × 210분
+    expect(pay.storeTotals?.workMinutes).toBe(420);
+    at("2026-12-14T10:00");
     pay = await b.repo.getActualPayroll(storeId, MON, "2026-12-13");
+    expect(pay.storeTotals?.workMinutes).toBe(5 * 210);
     // 소정 17.5h → 주휴 3.5h분
     expect(pay.storeTotals?.weeklyHolidayPay).toBe(36120);
+  });
+
+  it("결근 기록 → 그날 0시간, 주휴 개근 아님. 지우면 원래대로", async () => {
+    at("2026-12-14T10:00");
+    await as(STAFF);
+    const shifts = await b.repo.listShifts(storeId, "2026-12-11", "2026-12-11");
+    const rec = await b.repo.reportAbsence(shifts[0].id);
+    expect(rec).toMatchObject({ absent: true, status: "approved" });
+    await expect(b.repo.reportAbsence(shifts[0].id)).rejects.toThrow("이미 기록");
+    await as(OWNER);
+    let pay = await b.repo.getActualPayroll(storeId, MON, "2026-12-13");
+    expect(pay.storeTotals?.workMinutes).toBe(4 * 210);
+    expect(pay.members.find((m) => m.memberId === staffId)!.weeklyHoliday[0]).toMatchObject({ eligible: false, reason: "absent", absentDates: ["2026-12-11"] });
+    await as(STAFF);
+    await b.repo.deleteAttendance(rec.id);
+    await as(OWNER);
+    pay = await b.repo.getActualPayroll(storeId, MON, "2026-12-13");
+    expect(pay.storeTotals?.workMinutes).toBe(5 * 210);
+  });
+
+  it("앞으로의 근무는 결근 대신 휴무 요청, 남의 근무 결근 처리는 관리자만(사유 필수)", async () => {
+    at(`${MON}T08:00`);
+    const [tue] = await b.repo.listShifts(storeId, "2026-12-08", "2026-12-08");
+    const [mon] = await b.repo.listShifts(storeId, MON, MON);
+    await as(STAFF);
+    await expect(b.repo.reportAbsence(tue.id)).rejects.toThrow("휴무 요청");
+    await as(STAFF2);
+    await expect(b.repo.reportAbsence(mon.id)).rejects.toBeInstanceOf(PermissionError);
+    await as(OWNER);
+    await expect(b.repo.reportAbsence(mon.id)).rejects.toThrow("사유");
+    expect(await b.repo.reportAbsence(mon.id, "연락 없이 안 나옴")).toMatchObject({ absent: true, flags: ["edited"] });
+  });
+
+  it("변동 입력은 그 근무에 연결되고, 이미 기록 있는 근무는 건너뛴다", async () => {
+    at(`${MON}T20:00`);
+    await as(STAFF);
+    const a = await b.repo.submitAttendance(storeId, work(MON, "09:00", "12:00"));
+    expect(a.shiftId).not.toBeNull();
+    const extra = await b.repo.submitAttendance(storeId, work(MON, "15:00", "17:00", 0));
+    expect(extra).toMatchObject({ shiftId: null, flags: ["no_shift"], status: "pending" });
   });
 
   it("예전 출퇴근 버튼 방식 기록은 현지 시각으로 변환 (퇴근 전 기록은 제외)", async () => {

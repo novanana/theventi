@@ -8,12 +8,14 @@ import {
   type AttendanceRecord,
   type AuditLog,
   type ChangeRequest,
+  type FixedSchedule,
   type Role,
   type Shift,
 } from "@theventi/shared";
 import { dayLabel, shortDate, timeLabel } from "@/lib/calendar";
 import { useQuery } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
+import { fixedSummary } from "@/components/calendar/fixed-schedule";
 import { useStore } from "@/components/store-context";
 import { Card, EmptyState, Spinner } from "@/components/ui";
 
@@ -104,6 +106,13 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
     case "member":
       if (log.action === "create") return { title: `${subject}님이 매장에 참여했습니다`, lines: [`역할: ${show(after?.role)}`] };
       if (after?.status === "inactive" && before?.status === "active") return { title: `${subject}님을 매장에서 내보냈습니다`, lines: [] };
+      if (JSON.stringify(before?.fixedSchedule ?? null) !== JSON.stringify(after?.fixedSchedule ?? null)) {
+        const fs = after?.fixedSchedule as FixedSchedule | null | undefined;
+        return {
+          title: `${subject}님의 고정 스케줄을 ${fs ? "설정" : "해제"}했습니다`,
+          lines: fs ? [`${fixedSummary(fs) ?? ""}`, `${fs.from}부터`] : [],
+        };
+      }
       return { title: `${subject}님의 정보를 변경했습니다`, lines: diff(before, after) };
     case "wage_rate":
       if (!after) return { title: `${subject}님의 시급을 변경했습니다`, lines: [] };
@@ -124,6 +133,9 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
     case "attendance": {
       const a = log.after as AttendanceRecord | null;
       const b = log.before as AttendanceRecord | null;
+      if (log.action === "create" && a?.absent) {
+        return { title: `${subject}님 ${dayLabel(a.businessDate)} 근무를 결근으로 기록했습니다`, lines: [] };
+      }
       if (log.action === "create" && a) {
         return {
           title: `${subject}님이 근무시간을 기록했습니다`,

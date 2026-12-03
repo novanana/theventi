@@ -16,6 +16,7 @@ import { useMutation, useQuery } from "@/lib/hooks";
 import { formatDate, formatDateTime, formatPhone } from "@/lib/format";
 import { useStore } from "@/components/store-context";
 import { Avatar, Badge, Button, Card, EmptyState, ErrorText, Field, Input, SectionTitle, Select, Spinner } from "@/components/ui";
+import { FixedSchedulePanel, fixedSummary } from "@/components/calendar/fixed-schedule";
 
 /* ------------------------------- 초대 ------------------------------- */
 
@@ -203,6 +204,8 @@ function MemberDetail({ view, isSelf }: { view: MemberView; isSelf: boolean }) {
       )}
       <ErrorText>{update.error}</ErrorText>
 
+      {can("schedule.edit") && view.member.status === "active" && <FixedSchedulePanel view={view} />}
+
       {view.currentWage !== undefined && <WagePanel view={view} />}
 
       {can("member.deactivate") && !isOwner && !isSelf && (
@@ -248,7 +251,8 @@ export default function MembersPage() {
           {members.data.map((v) => {
             const open = openId === v.member.id;
             const isSelf = v.member.id === me.id;
-            const expandable = can("member.update") || v.currentWage !== undefined;
+            const expandable = can("member.update") || can("schedule.edit") || v.currentWage !== undefined;
+            const fixed = fixedSummary(v.member.fixedSchedule, store.weekStart);
             return (
               <div key={v.member.id}>
                 <button
@@ -266,6 +270,7 @@ export default function MembersPage() {
                       {v.member.position && <Badge>{v.member.position}</Badge>}
                     </span>
                     {v.user.phone && <span className="block text-xs text-muted">{formatPhone(v.user.phone)}</span>}
+                    {fixed && <span className="block text-xs text-muted">고정 {fixed}</span>}
                   </span>
                   {v.currentWage !== undefined && (
                     <span className="text-right text-sm tabular-nums">

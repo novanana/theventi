@@ -16,6 +16,7 @@ import type {
   Store,
   StoreMember,
   UpdateMemberInput,
+  FixedSchedule,
   UpdateStoreInput,
   User,
   WageRate,
@@ -127,6 +128,11 @@ export interface Repository {
 
   listMembers(storeId: string): Promise<MemberView[]>;
   updateMember(memberId: string, input: UpdateMemberInput): Promise<StoreMember>;
+  /**
+   * 고정 스케줄 설정 (null = 해제). 오늘 이후 자동 생성된 근무는 새 고정 스케줄로 다시 채운다.
+   * 기록이 달린 근무와 직접 고친 근무는 그대로 둔다.
+   */
+  setFixedSchedule(memberId: string, input: FixedSchedule | null): Promise<StoreMember>;
   deactivateMember(memberId: string): Promise<void>;
 
   createInvite(storeId: string, role: Exclude<Role, "owner">): Promise<Invite>;
@@ -161,6 +167,10 @@ export interface Repository {
    * 그날 게시된 내 근무와 연결하고, ±10분 이내면 자동 확정, 아니면 확인 필요.
    */
   submitAttendance(storeId: string, input: AttendanceEdit): Promise<AttendanceRecord>;
+  /** 게시된 근무를 안 했다고 기록 (본인 또는 사장님·매니저). 바로 확정 */
+  reportAbsence(shiftId: string, reason?: string): Promise<AttendanceRecord>;
+  /** 사장님·매니저가 직원 대신 기록 추가 (월말 점검 때 누락분). 사유 필수, 바로 확정 */
+  addAttendanceFor(storeId: string, memberId: string, input: AttendanceEdit & { reason: string }): Promise<AttendanceRecord>;
   /** 확인 전(pending) 내 기록 수정. 확정된 기록은 정정 요청으로 */
   updateAttendance(recordId: string, input: AttendanceEdit): Promise<AttendanceRecord>;
   /** 직원은 본인 기록만, 사장님·매니저는 전체 */
