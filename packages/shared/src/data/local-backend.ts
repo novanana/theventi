@@ -1,4 +1,4 @@
-import { calculatePayroll, KR_RULE_SETS, type PayrollReport, type PayrollSettings, type WorkEntry } from "@theventi/payroll-engine";
+import { calculatePayroll, computeDeductions, KR_RULE_SETS, type PayrollReport, type PayrollSettings, type WorkEntry } from "@theventi/payroll-engine";
 import {
   ATTENDANCE_TOLERANCE_MINUTES,
   CLOCK_IN_EARLY_WINDOW_MINUTES,
@@ -24,6 +24,12 @@ import {
   setWageInputSchema,
   shiftInputSchema,
   fixedScheduleSchema,
+  adjustmentInputSchema,
+  type Adjustment,
+  type Notification,
+  type NotificationKind,
+  type Payslip,
+  type SettlementPeriod,
   type FixedSlot,
   signInInputSchema,
   updateMemberInputSchema,
@@ -82,6 +88,10 @@ interface DbState {
   shifts: Shift[];
   attendance: AttendanceRecord[];
   requests: ChangeRequest[];
+  periods: SettlementPeriod[];
+  payslips: Payslip[];
+  adjustments: Adjustment[];
+  notifications: Notification[];
 }
 
 const DB_KEY = "theventi:db:v1";
@@ -99,6 +109,10 @@ const emptyDb = (): DbState => ({
   shifts: [],
   attendance: [],
   requests: [],
+  periods: [],
+  payslips: [],
+  adjustments: [],
+  notifications: [],
 });
 
 export interface LocalBackendOptions {
@@ -163,6 +177,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         return [{ ...rest, status: old.status === "approved" ? "approved" : "pending", startAt: isoToLocal(clockInAt, tz, "floor"), endAt: isoToLocal(clockOutAt, tz, "ceil") } as AttendanceRecord];
       });
       db.requests ??= [];
+      // 5단계
+      db.periods ??= [];
+      db.payslips ??= [];
+      db.adjustments ??= [];
+      db.notifications ??= [];
       // 고정 스케줄 → 주별 근무 자동 채움 (변경분만 저장, 알림은 보내지 않음: 읽기마다 같은 결과)
       if (materializeFixed(db)) storage.setItem(DB_KEY, JSON.stringify(db));
       return db;
@@ -308,6 +327,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
   const buildShift = (db: DbState, store: Store, input: ShiftInput, base?: Shift): Shift => {
     const data = parse(shiftInputSchema, input);
     activeMemberOf(db, store.id, data.memberId);
+    assertOpen(db, store.id, data.businessDate, base?.businessDate);
     const { startAt, endAt } = shiftTimes(data);
     const schedule = ensureSchedule(db, store.id, storeWeekStart(store, data.businessDate));
     const t = iso();
@@ -376,7 +396,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           for (let d = 0; d < 7; d++) {
             const date = addDays(w, d);
             const slot = fs.slots.find((x) => x.weekday === weekdayOf(date));
-            if (!slot || date < fs.from) continue;
+            if (!slot || date < fs.from || lockedPeriod(db, store.id, date)) continue;
             if (db.shifts.some((x) => x.memberId === m.id && x.businessDate === date)) continue;
             db.shifts.push(fixedShift(store, sch, m, date, slot));
           }
@@ -450,6 +470,100 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       .filter((s) => leaves.some((l) => l.requesterMemberId === s.memberId && l.date === s.businessDate))
       .map((s) => ({ code: "on_leave" as const, memberId: s.memberId, entryId: s.id, date: s.businessDate }));
   };
+
+  /* ------------------------- 정산 마감 · 알림 ------------------------- */
+
+  const monthOf = (date: string) => date.slice(0, 7);
+  const monthRange = (month: string) => {
+    const [y, m] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+  };
+  const lockedPeriod = (db: DbState, storeId: string, date: string) =>
+    db.periods.find((p) => p.storeId === storeId && p.from <= date && date <= p.to) ?? null;
+
+  /** 마감된 달의 날짜면 막는다 (PAY-05: 마감 후 수정 불가, 정정 항목으로만) */
+  const assertOpen = (db: DbState, storeId: string, ...dates: Array<string | null | undefined>) => {
+    for (const d of dates) {
+      if (!d) continue;
+      const p = lockedPeriod(db, storeId, d);
+      if (p) {
+        const [, m] = p.month.split("-");
+        throw new ValidationError(`${Number(m)}월은 정산이 마감돼 바꿀 수 없어요. 사장님께 정정 항목으로 요청해 주세요`);
+      }
+    }
+  };
+
+  const activeUserIds = (db: DbState, storeId: string, pred: (m: StoreMember) => boolean = () => true) =>
+    db.members.filter((m) => m.storeId === storeId && m.status === "active" && pred(m)).map((m) => m.userId);
+  const approverUserIds = (db: DbState, storeId: string) => activeUserIds(db, storeId, (m) => can(m.role, "request.decide"));
+  const ownerUserIds = (db: DbState, storeId: string) => activeUserIds(db, storeId, (m) => can(m.role, "payroll.lock"));
+
+  /** 앱 안 알림. 행동한 본인에게는 보내지 않는다 */
+  const notify = (
+    db: DbState,
+    storeId: string,
+    userIds: Array<string | null | undefined>,
+    kind: NotificationKind,
+    title: string,
+    body = "",
+    link: string | null = null,
+  ) => {
+    const actor = getSession()?.userId;
+    const t = iso();
+    for (const userId of new Set(userIds)) {
+      if (!userId || userId === actor) continue;
+      db.notifications.push({ id: newId(), storeId, userId, kind, title, body, link, createdAt: t, readAt: null });
+    }
+    // 오래된 알림 정리 (사용자당 최근 200개)
+    if (db.notifications.length > 2000) db.notifications = db.notifications.slice(-2000);
+  };
+  /** 확정 인건비 계산: 확정 기록 + 기록 없이 끝난 근무(스케줄대로), 주휴 개근은 게시된 스케줄 기준 */
+  const actualReport = (db: DbState, store: Store, from: string, to: string): PayrollReport => {
+    const range = weekRange(store, from, to);
+    const published = publishedScheduleIds(db, store.id);
+    const schedule = db.shifts.filter(
+      (s) => s.storeId === store.id && published.has(s.scheduleId) && s.businessDate >= range.from && s.businessDate <= range.to,
+    );
+    const records = db.attendance.filter((r) => r.storeId === store.id && r.businessDate >= range.from && r.businessDate <= range.to);
+    const nowLocal = isoToLocal(iso(), store.timezone);
+    const linked = new Set(db.attendance.filter((r) => r.storeId === store.id).map((r) => r.shiftId));
+    const entries = [
+      ...records.filter((r) => r.status === "approved" && !r.absent).map((r) => attendanceToEntry(db, r)),
+      ...schedule.filter((s) => s.endAt <= nowLocal && !linked.has(s.id)).map(shiftToEntry),
+    ];
+    return computeReport(db, store, schedule, from, to, entries);
+  };
+
+  /** 정산 마감 전 확인: 막는 이유와 참고 사항 */
+  const settlementCheck = (db: DbState, store: Store, month: string) => {
+    const { from, to } = monthRange(month);
+    const blockers: string[] = [];
+    const notes: string[] = [];
+    if (to >= today(store)) blockers.push("달이 끝난 다음 날부터 마감할 수 있어요");
+    const pendingRecords = db.attendance.filter((r) => r.storeId === store.id && r.status === "pending" && r.businessDate >= from && r.businessDate <= to);
+    if (pendingRecords.length) blockers.push(`확인 필요한 근무 기록 ${pendingRecords.length}건을 먼저 처리해 주세요`);
+    const openCorrections = db.requests.filter(
+      (r) => r.storeId === store.id && r.type === "correction" && r.status === "pending" && r.date && r.date >= from && r.date <= to,
+    );
+    if (openCorrections.length) blockers.push(`처리 안 된 기록 정정 요청 ${openCorrections.length}건이 있어요`);
+    const earlier = db.periods.some((p) => p.storeId === store.id && p.month > month);
+    if (earlier) blockers.push("이후 달이 이미 마감됐어요");
+    const report = actualReport(db, store, from, to);
+    const noWage = new Set(report.members.filter((m) => m.warnings.some((w) => w.code === "missing_wage")).map((m) => m.memberId));
+    if (noWage.size) {
+      const names = [...noWage].map((id) => db.users.find((u) => u.id === userIdOfMember(db, id))?.name ?? "").join(", ");
+      blockers.push(`시급이 없는 직원이 있어요: ${names}`);
+    }
+    const belowMin = report.members.filter((m) => m.warnings.some((w) => w.code === "below_min_wage"));
+    if (belowMin.length) notes.push(`최저시급보다 낮은 시급이 적용된 직원이 ${belowMin.length}명 있어요`);
+    const prevMonth = monthOf(addDays(from, -1));
+    const prevActive = db.shifts.some((x) => x.storeId === store.id && monthOf(x.businessDate) === prevMonth);
+    if (prevActive && !db.periods.some((p) => p.storeId === store.id && p.month === prevMonth)) notes.push("지난달 정산이 아직 마감되지 않았어요");
+    return { from, to, blockers, notes, report };
+  };
+
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
   /* ----------------------------- 출퇴근 ----------------------------- */
 
@@ -857,6 +971,10 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const target = memberById(db, data.memberId);
         const me = membershipOf(db, target.storeId);
         assertCan(me, "wage.set");
+        const lastLocked = db.periods.filter((p) => p.storeId === target.storeId).sort((a, b) => b.to.localeCompare(a.to))[0];
+        if (lastLocked && data.effectiveFrom <= lastLocked.to) {
+          throw new ValidationError(`${Number(lastLocked.month.slice(5))}월까지 정산이 마감돼 그 이후 날짜부터 적용할 수 있어요`);
+        }
 
         const history = db.wageRates
           .filter((r) => r.memberId === target.id)
@@ -959,6 +1077,9 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         db.shifts.push(shift);
         const member = memberById(db, shift.memberId);
         audit(db, { storeId, entity: "shift", entityId: shift.id, action: "create", subjectUserId: member.userId, after: shift });
+        if (publishedScheduleIds(db, storeId).has(shift.scheduleId)) {
+          notify(db, storeId, [member.userId], "shift_changed", `${md(shift.businessDate)} 근무가 추가됐어요`, `${shift.startAt.slice(11)}–${shift.endAt.slice(11)}`, "calendar");
+        }
         return shift;
       });
     },
@@ -971,6 +1092,16 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const before = structuredClone(current);
         const next = buildShift(db, storeById(db, current.storeId), input, current);
         Object.assign(current, next, { source: "manual" });
+        const pub = publishedScheduleIds(db, current.storeId);
+        if (pub.has(current.scheduleId) || pub.has(before.scheduleId)) {
+          const text = `${md(current.businessDate)} ${current.startAt.slice(11)}–${current.endAt.slice(11)}`;
+          if (before.memberId !== current.memberId) {
+            notify(db, current.storeId, [userIdOfMember(db, before.memberId)], "shift_changed", `${md(before.businessDate)} 근무가 다른 사람에게 넘어갔어요`, "", "calendar");
+            notify(db, current.storeId, [userIdOfMember(db, current.memberId)], "shift_changed", `${md(current.businessDate)} 근무가 추가됐어요`, text, "calendar");
+          } else {
+            notify(db, current.storeId, [userIdOfMember(db, current.memberId)], "shift_changed", `${md(before.businessDate)} 근무가 바뀌었어요`, `→ ${text}`, "calendar");
+          }
+        }
         const member = memberById(db, current.memberId);
         audit(db, {
           storeId: current.storeId,
@@ -990,7 +1121,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const current = shiftById(db, shiftId);
         const me = membershipOf(db, current.storeId);
         assertCan(me, "schedule.edit");
+        assertOpen(db, current.storeId, current.businessDate);
         db.shifts = db.shifts.filter((x) => x.id !== shiftId);
+        if (publishedScheduleIds(db, current.storeId).has(current.scheduleId)) {
+          notify(db, current.storeId, [userIdOfMember(db, current.memberId)], "shift_changed", `${md(current.businessDate)} 근무가 삭제됐어요`, `${current.startAt.slice(11)}–${current.endAt.slice(11)}`, "calendar");
+        }
         const member = memberById(db, current.memberId);
         audit(db, {
           storeId: current.storeId,
@@ -1011,11 +1146,17 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (storeWeekStart(store, weekStartDate) !== weekStartDate) throw new ValidationError("주 시작일이 올바르지 않습니다");
         const sch = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === weekStartDate);
         if (!sch || !db.shifts.some((x) => x.scheduleId === sch.id)) throw new ValidationError("게시할 근무가 없어요");
+        assertOpen(db, storeId, ...db.shifts.filter((x) => x.scheduleId === sch.id).map((x) => x.businessDate));
         const before = structuredClone(sch);
         sch.status = "published";
         sch.publishedAt = iso();
         sch.publishedBy = me.userId;
         audit(db, { storeId, entity: "schedule", entityId: sch.id, action: "update", before, after: sch, reason: "스케줄 게시" });
+        const workers = new Set(db.shifts.filter((x) => x.scheduleId === sch.id).map((x) => userIdOfMember(db, x.memberId)));
+        const all = activeUserIds(db, storeId);
+        for (const u of all) {
+          notify(db, storeId, [u], "schedule_published", `${md(weekStartDate)} 주 스케줄이 게시됐어요`, workers.has(u) ? "내 근무를 확인해 주세요." : "이번 주 내 근무는 없어요.", "calendar");
+        }
         return sch;
       });
     },
@@ -1029,6 +1170,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           throw new ValidationError("주 시작일이 올바르지 않습니다");
         }
         if (fromWeekStart === toWeekStart) throw new ValidationError("같은 주로는 복사할 수 없어요");
+        assertOpen(db, storeId, ...Array.from({ length: 7 }, (_, i) => addDays(toWeekStart, i)));
         const source = db.schedules.find((x) => x.storeId === storeId && x.weekStartDate === fromWeekStart);
         const sourceShifts = source
           ? db.shifts.filter(
@@ -1144,6 +1286,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const me = membershipOf(db, storeId);
         const store = storeById(db, storeId);
         const { data, startAt, endAt } = attendanceTimes(input);
+        assertOpen(db, storeId, data.businessDate);
         checkAttendance(db, store, me.id, startAt, endAt);
         const shift = matchShift(db, me.id, data.businessDate, startAt);
         const flags = evaluateAttendance({ startAt, endAt }, shift);
@@ -1180,6 +1323,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (!input.reason?.trim()) throw new ValidationError("추가 사유를 입력해 주세요");
         const store = storeById(db, storeId);
         const { data, startAt, endAt } = attendanceTimes(input);
+        assertOpen(db, storeId, data.businessDate);
         checkAttendance(db, store, target.id, startAt, endAt);
         const shift = matchShift(db, target.id, data.businessDate, startAt);
         const t = iso();
@@ -1209,6 +1353,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           after: record,
           reason: input.reason.trim(),
         });
+        notify(db, storeId, [target.userId], "attendance", `${md(record.businessDate)} 근무 기록이 수정됐어요`, `사유: ${input.reason.trim()}`, "clock");
         return record;
       });
     },
@@ -1226,6 +1371,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const store = storeById(db, shift.storeId);
         if (shift.businessDate > today(store)) throw new ValidationError("앞으로의 근무는 요청함에서 휴무 요청해 주세요");
         if (db.attendance.some((r) => r.shiftId === shift.id)) throw new ValidationError("이 근무에 이미 기록이 있어요");
+        assertOpen(db, shift.storeId, shift.businessDate);
         const t = iso();
         const record: AttendanceRecord = {
           id: newId(),
@@ -1254,6 +1400,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           after: record,
           reason: reason?.trim() || "결근",
         });
+        if (!own) notify(db, shift.storeId, [userIdOfMember(db, shift.memberId)], "attendance", `${md(shift.businessDate)} 근무가 결근으로 처리됐어요`, `사유: ${reason!.trim()}`, "clock");
         return record;
       });
     },
@@ -1267,6 +1414,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (record.absent) throw new ValidationError("결근 기록은 지우고 다시 입력해 주세요");
         const store = storeById(db, record.storeId);
         const { data, startAt, endAt } = attendanceTimes(input);
+        assertOpen(db, record.storeId, record.businessDate, data.businessDate);
         checkAttendance(db, store, me.id, startAt, endAt, record.id);
         const before = structuredClone(record);
         const shift = matchShift(db, me.id, data.businessDate, startAt, record.id);
@@ -1312,6 +1460,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const me = membershipOf(db, record.storeId);
         assertCan(me, "attendance.approve");
         if (record.memberId === me.id && me.role !== "owner") throw new PermissionError("본인 기록은 사장님이 승인해요");
+        assertOpen(db, record.storeId, record.businessDate, edit?.businessDate);
         const before = structuredClone(record);
         if (edit) {
           if (!edit.reason?.trim()) throw new ValidationError("수정 사유를 입력해 주세요");
@@ -1332,6 +1481,15 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           after: record,
           reason: edit ? edit.reason.trim() : "승인",
         });
+        notify(
+          db,
+          record.storeId,
+          [userIdOfMember(db, record.memberId)],
+          "attendance",
+          `${md(record.businessDate)} 근무 기록이 ${edit ? "수정돼 " : ""}확정됐어요`,
+          edit ? `사유: ${edit.reason.trim()}` : "",
+          "clock",
+        );
         return record;
       });
     },
@@ -1345,7 +1503,9 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           assertCan(me, "attendance.approve");
           if (!reason?.trim()) throw new ValidationError("삭제 사유를 입력해 주세요");
         }
+        assertOpen(db, record.storeId, record.businessDate);
         db.attendance = db.attendance.filter((r) => r.id !== recordId);
+        if (!ownPending) notify(db, record.storeId, [userIdOfMember(db, record.memberId)], "attendance", `${md(record.businessDate)} 근무 기록이 삭제됐어요`, `사유: ${reason!.trim()}`, "clock");
         audit(db, {
           storeId: record.storeId,
           entity: "attendance",
@@ -1380,20 +1540,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         return { period: { from, to }, members: [], storeTotals: access.storeTotal ? empty.totals : null, daily: access.storeTotal ? {} : null, fullAccess: access.fullAccess, warnings: [], cutoff, pendingCount };
       }
 
-      const range = weekRange(store, from, cutoff);
-      const published = publishedScheduleIds(db, storeId);
-      const schedule = db.shifts.filter(
-        (s) => s.storeId === storeId && published.has(s.scheduleId) && s.businessDate >= range.from && s.businessDate <= range.to,
-      );
-      const records = db.attendance.filter((r) => r.storeId === storeId && r.businessDate >= range.from && r.businessDate <= range.to);
-      // 끝난 근무 중 기록이 없는 것 = 스케줄대로 일함
-      const nowLocal = isoToLocal(iso(), store.timezone);
-      const linked = new Set(db.attendance.filter((r) => r.storeId === storeId).map((r) => r.shiftId));
-      const entries = [
-        ...records.filter((r) => r.status === "approved" && !r.absent).map((r) => attendanceToEntry(db, r)),
-        ...schedule.filter((s) => s.endAt <= nowLocal && !linked.has(s.id)).map(shiftToEntry),
-      ];
-      const report = computeReport(db, store, schedule, from, cutoff, entries);
+      const report = actualReport(db, store, from, cutoff);
       const result: ActualPayroll = {
         period: { from, to },
         members: report.members.filter((m) => access.visibleMembers.has(m.memberId)),
@@ -1473,11 +1620,19 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             throw new ValidationError("이 기록에 진행 중인 정정 요청이 있어요");
           }
           if (correction.businessDate > todayStr) throw new ValidationError("앞으로의 날짜는 정정할 수 없어요");
+          assertOpen(db, storeId, rec.businessDate, correction.businessDate);
           Object.assign(base, { attendanceId: data.attendanceId, date: correction.businessDate, correction });
         }
 
         db.requests.push(base);
         audit(db, { storeId, entity: "request", entityId: base.id, action: "create", subjectUserId: me.userId, after: base });
+        const who = db.users.find((u) => u.id === me.userId)?.name ?? "";
+        if (base.type === "swap") {
+          notify(db, storeId, [userIdOfMember(db, base.targetMemberId!)], "request", `${who}님이 교대를 요청했어요`, `${md(base.date!)} 근무 · ${base.reason}`, "requests");
+        } else {
+          const label = base.type === "leave" ? "휴무" : "기록 정정";
+          notify(db, storeId, approverUserIds(db, storeId), "request", `${who}님의 ${label} 요청`, `${md(base.date!)} · ${base.reason}`, "requests");
+        }
         return base;
       });
     },
@@ -1498,6 +1653,9 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           req.decidedAt = iso();
           req.decisionNote = "교대 상대가 거절";
         }
+        const who = db.users.find((u) => u.id === me.userId)?.name ?? "";
+        notify(db, req.storeId, [userIdOfMember(db, req.requesterMemberId)], "request", `${who}님이 교대를 ${accept ? "수락" : "거절"}했어요`, accept ? "사장님·매니저 승인을 기다려요." : "", "requests");
+        if (accept) notify(db, req.storeId, approverUserIds(db, req.storeId), "request", "교대 승인 요청이 있어요", `${md(req.date!)} 근무`, "requests");
         audit(db, {
           storeId: req.storeId,
           entity: "request",
@@ -1530,6 +1688,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (approve) {
           if (req.type === "swap") {
             const shift = shiftById(db, req.shiftId!);
+            assertOpen(db, req.storeId, shift.businessDate);
             if (shift.memberId !== req.requesterMemberId) throw new ValidationError("근무가 이미 바뀌었어요");
             activeMemberOf(db, req.storeId, req.targetMemberId!);
             const sBefore = structuredClone(shift);
@@ -1537,6 +1696,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             shift.updatedAt = t;
             audit(db, { storeId: req.storeId, entity: "shift", entityId: shift.id, action: "update", subjectUserId: userIdOfMember(db, shift.memberId), before: sBefore, after: shift, reason: `교대 ${reason}` });
           } else if (req.type === "leave") {
+            assertOpen(db, req.storeId, req.date);
             const removed = db.shifts.filter((s) => s.storeId === req.storeId && s.memberId === req.requesterMemberId && s.businessDate === req.date);
             db.shifts = db.shifts.filter((s) => !removed.includes(s));
             for (const s of removed) {
@@ -1545,6 +1705,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           } else {
             const record = db.attendance.find((r) => r.id === req.attendanceId);
             if (!record) throw new ValidationError("정정할 기록이 삭제됐어요");
+            assertOpen(db, req.storeId, record.businessDate, req.correction?.businessDate);
             const recBefore = structuredClone(record);
             applyAttendanceEdit(record, req.correction!);
             Object.assign(record, { status: "approved", approvedBy: me.userId, approvedAt: t, updatedAt: t });
@@ -1565,6 +1726,12 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         req.decidedBy = me.userId;
         req.decidedAt = t;
         req.decisionNote = note?.trim() || null;
+        {
+          const label = req.type === "swap" ? "교대" : req.type === "leave" ? "휴무" : "기록 정정";
+          const title = `${md(req.date!)} ${label} 요청이 ${approve ? "승인" : "반려"}됐어요`;
+          notify(db, req.storeId, [userIdOfMember(db, req.requesterMemberId)], "request", title, req.decisionNote ?? "", "requests");
+          if (req.type === "swap" && req.targetMemberId) notify(db, req.storeId, [userIdOfMember(db, req.targetMemberId)], "request", title, "", "requests");
+        }
         audit(db, {
           storeId: req.storeId,
           entity: "request",
@@ -1592,6 +1759,211 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         audit(db, { storeId: req.storeId, entity: "request", entityId: req.id, action: "update", subjectUserId: me.userId, before, after: req });
         return req;
       });
+    },
+
+    /* ------------------------- 정산 · 명세서 · 알림 ------------------------- */
+
+    async getSettlement(storeId, month) {
+      const db = load();
+      const me = membershipOf(db, storeId);
+      const store = storeById(db, storeId);
+      const { from, to } = monthRange(month);
+      const period = db.periods.find((p) => p.storeId === storeId && p.month === month) ?? null;
+      const lockable = can(me.role, "payroll.lock");
+      const check = period || !lockable ? null : settlementCheck(db, store, month);
+      return {
+        month,
+        from,
+        to,
+        period,
+        blockers: check?.blockers ?? [],
+        notes: check?.notes ?? [],
+        adjustments: db.adjustments.filter((a) => a.storeId === storeId && a.month === month && (lockable || a.memberId === me.id)),
+      };
+    },
+
+    async lockMonth(storeId, month) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "payroll.lock");
+        const store = storeById(db, storeId);
+        if (db.periods.some((p) => p.storeId === storeId && p.month === month)) throw new ValidationError("이미 마감된 달이에요");
+        const { from, to, blockers, report } = settlementCheck(db, store, month);
+        if (blockers.length) throw new ValidationError(blockers[0]);
+        const t = iso();
+        const period: SettlementPeriod = { id: newId(), storeId, month, from, to, status: "locked", lockedAt: t, lockedBy: me.userId };
+        db.periods.push(period);
+
+        const adjustments = db.adjustments.filter((a) => a.storeId === storeId && a.month === month);
+        const memberIds = new Set([
+          ...report.members.filter((m) => m.totals.gross > 0 || m.totals.workMinutes > 0).map((m) => m.memberId),
+          ...adjustments.map((a) => a.memberId),
+        ]);
+        const [, mm] = month.split("-");
+        for (const memberId of memberIds) {
+          const member = memberById(db, memberId);
+          const result = report.members.find((m) => m.memberId === memberId) ?? null;
+          const mine = adjustments.filter((a) => a.memberId === memberId);
+          const gross = (result?.totals.gross ?? 0) + mine.reduce((a, x) => a + x.amount, 0);
+          const deductions = computeDeductions(gross, member.deductionType);
+          const slip: Payslip = {
+            id: newId(),
+            storeId,
+            periodId: period.id,
+            month,
+            memberId,
+            snapshot: {
+              storeName: store.name,
+              memberName: db.users.find((u) => u.id === member.userId)?.name ?? "",
+              position: member.position,
+              deductionType: member.deductionType,
+              employeeScale: store.employeeScale,
+              hourlyWages: db.wageRates
+                .filter((w) => w.memberId === memberId && w.effectiveFrom <= to && (!w.effectiveTo || w.effectiveTo >= from))
+                .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+                .map((w) => ({ hourlyWage: w.hourlyWage, from: w.effectiveFrom })),
+            },
+            result: result ? structuredClone(result) : null,
+            adjustments: mine.map((a) => ({ id: a.id, amount: a.amount, reason: a.reason })),
+            gross,
+            deductions,
+            net: gross - deductions.reduce((a, d) => a + d.amount, 0),
+            issuedAt: t,
+            acknowledgedAt: null,
+            disputeNote: null,
+            disputedAt: null,
+          };
+          db.payslips.push(slip);
+          for (const a of mine) a.payslipId = slip.id;
+          notify(db, storeId, [member.userId], "payslip", `${Number(mm)}월 급여명세서가 도착했어요`, "내용을 확인하고 '확인' 또는 '이의 제기'를 눌러 주세요.", `payslips/${slip.id}`);
+        }
+        audit(db, {
+          storeId,
+          entity: "payroll_period",
+          entityId: period.id,
+          action: "create",
+          after: { month, payslips: memberIds.size, total: db.payslips.filter((x) => x.periodId === period.id).reduce((a, x) => a + x.gross, 0) },
+          reason: `${Number(mm)}월 정산 마감`,
+        });
+        return period;
+      });
+    },
+
+    async listPayslips(storeId, month) {
+      const db = load();
+      const me = membershipOf(db, storeId);
+      const store = storeById(db, storeId);
+      const access = payrollAccess(db, store, me);
+      return db.payslips
+        .filter((x) => x.storeId === storeId && (!month || x.month === month))
+        .filter((x) => x.memberId === me.id || (access.fullAccess && access.visibleMembers.has(x.memberId)))
+        .sort((a, b) => b.month.localeCompare(a.month) || a.snapshot.memberName.localeCompare(b.snapshot.memberName));
+    },
+
+    async getPayslip(payslipId) {
+      const db = load();
+      const slip = db.payslips.find((x) => x.id === payslipId);
+      if (!slip) throw new NotFoundError("명세서를 찾을 수 없습니다");
+      const me = membershipOf(db, slip.storeId);
+      const access = payrollAccess(db, storeById(db, slip.storeId), me);
+      if (slip.memberId !== me.id && !(access.fullAccess && access.visibleMembers.has(slip.memberId))) throw new PermissionError();
+      return slip;
+    },
+
+    async acknowledgePayslip(payslipId) {
+      return tx((db) => {
+        const slip = db.payslips.find((x) => x.id === payslipId);
+        if (!slip) throw new NotFoundError("명세서를 찾을 수 없습니다");
+        const me = membershipOf(db, slip.storeId);
+        if (slip.memberId !== me.id) throw new PermissionError("본인 명세서만 확인할 수 있어요");
+        if (slip.acknowledgedAt) return slip;
+        const before = structuredClone(slip);
+        slip.acknowledgedAt = iso();
+        audit(db, { storeId: slip.storeId, entity: "payslip", entityId: slip.id, action: "update", subjectUserId: me.userId, before: { acknowledgedAt: before.acknowledgedAt, month: slip.month }, after: { acknowledgedAt: slip.acknowledgedAt, month: slip.month }, reason: "명세서 확인" });
+        notify(db, slip.storeId, ownerUserIds(db, slip.storeId), "payslip_response", `${slip.snapshot.memberName}님이 ${Number(slip.month.slice(5))}월 명세서를 확인했어요`, "", `payslips/${slip.id}`);
+        return slip;
+      });
+    },
+
+    async disputePayslip(payslipId, note) {
+      return tx((db) => {
+        const slip = db.payslips.find((x) => x.id === payslipId);
+        if (!slip) throw new NotFoundError("명세서를 찾을 수 없습니다");
+        const me = membershipOf(db, slip.storeId);
+        if (slip.memberId !== me.id) throw new PermissionError("본인 명세서만 이의 제기할 수 있어요");
+        if (slip.acknowledgedAt) throw new ValidationError("이미 확인한 명세서예요");
+        const text = note.trim();
+        if (!text) throw new ValidationError("어떤 점이 다른지 적어 주세요");
+        if (text.length > 500) throw new ValidationError("500자까지 적을 수 있어요");
+        slip.disputeNote = text;
+        slip.disputedAt = iso();
+        audit(db, { storeId: slip.storeId, entity: "payslip", entityId: slip.id, action: "update", subjectUserId: me.userId, after: { month: slip.month, disputeNote: text }, reason: "명세서 이의 제기" });
+        notify(db, slip.storeId, ownerUserIds(db, slip.storeId), "payslip_response", `${slip.snapshot.memberName}님이 ${Number(slip.month.slice(5))}월 명세서에 이의를 제기했어요`, text, `payslips/${slip.id}`);
+        return slip;
+      });
+    },
+
+    async createAdjustment(storeId, input) {
+      const data = parse(adjustmentInputSchema, input);
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "payroll.lock");
+        const member = memberById(db, data.memberId);
+        if (member.storeId !== storeId) throw new ValidationError("이 매장 직원이 아니에요");
+        if (db.periods.some((p) => p.storeId === storeId && p.month === data.month)) throw new ValidationError("마감된 달에는 추가할 수 없어요. 다음 달에 반영해 주세요");
+        const adj: Adjustment = {
+          id: newId(),
+          storeId,
+          memberId: member.id,
+          month: data.month,
+          amount: data.amount,
+          reason: data.reason,
+          payslipId: null,
+          createdBy: me.userId,
+          createdAt: iso(),
+        };
+        db.adjustments.push(adj);
+        audit(db, { storeId, entity: "adjustment", entityId: adj.id, action: "create", subjectUserId: member.userId, after: adj, reason: adj.reason });
+        notify(db, storeId, [member.userId], "payslip", `${Number(data.month.slice(5))}월 급여에 정정 항목이 추가됐어요`, `${adj.amount > 0 ? "+" : ""}${adj.amount.toLocaleString("ko-KR")}원 · ${adj.reason}`, "payroll");
+        return adj;
+      });
+    },
+
+    async deleteAdjustment(adjustmentId) {
+      tx((db) => {
+        const adj = db.adjustments.find((a) => a.id === adjustmentId);
+        if (!adj) throw new NotFoundError("정정 항목을 찾을 수 없습니다");
+        const me = membershipOf(db, adj.storeId);
+        assertCan(me, "payroll.lock");
+        if (adj.payslipId) throw new ValidationError("이미 명세서에 반영된 항목이에요");
+        db.adjustments = db.adjustments.filter((a) => a.id !== adjustmentId);
+        audit(db, { storeId: adj.storeId, entity: "adjustment", entityId: adj.id, action: "delete", subjectUserId: userIdOfMember(db, adj.memberId), before: adj });
+      });
+    },
+
+    async listNotifications(storeId) {
+      const db = load();
+      const userId = requireUserId();
+      membershipOf(db, storeId);
+      return db.notifications
+        .filter((n) => n.storeId === storeId && n.userId === userId)
+        .reverse() // 같은 시각이면 나중에 만든 것이 먼저
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 100);
+    },
+
+    async markNotificationsRead(storeId, ids) {
+      const db = load();
+      const userId = requireUserId();
+      const t = iso();
+      let changed = false;
+      for (const n of db.notifications) {
+        if (n.storeId === storeId && n.userId === userId && !n.readAt && (!ids || ids.includes(n.id))) {
+          n.readAt = t;
+          changed = true;
+        }
+      }
+      if (changed) save(db);
     },
   };
 

@@ -5,6 +5,11 @@ import type {
   AttendanceRecord,
   AuditLog,
   ChangeRequest,
+  Adjustment,
+  AdjustmentInput,
+  Notification,
+  Payslip,
+  SettlementPeriod,
   CreateRequestInput,
   CreateStoreInput,
   Invite,
@@ -189,6 +194,40 @@ export interface Repository {
   /** 관리자 승인/반려 → 승인 시 스케줄·기록에 반영 */
   decideRequest(requestId: string, approve: boolean, note?: string): Promise<ChangeRequest>;
   cancelRequest(requestId: string): Promise<ChangeRequest>;
+
+  /* ---------- 5단계: 정산 · 명세서 · 알림 ---------- */
+
+  /** 한 달 정산 상태: 마감 여부, 마감을 막는 이유, 정정 항목 */
+  getSettlement(storeId: string, month: string): Promise<SettlementStatus>;
+  /** 월 정산 마감 → 직원별 명세서 스냅샷 생성·발송. 이후 그 달은 바꿀 수 없다 */
+  lockMonth(storeId: string, month: string): Promise<SettlementPeriod>;
+  /** 명세서 목록 (사장님·급여 열람 매니저는 전체, 직원은 본인) */
+  listPayslips(storeId: string, month?: string): Promise<Payslip[]>;
+  getPayslip(payslipId: string): Promise<Payslip>;
+  /** 직원 본인: 확인 */
+  acknowledgePayslip(payslipId: string): Promise<Payslip>;
+  /** 직원 본인: 이의 제기 (코멘트 필수) */
+  disputePayslip(payslipId: string, note: string): Promise<Payslip>;
+  /** 마감 후 정정 항목: 아직 마감 전인 달에 금액으로 반영 (PAY-06) */
+  createAdjustment(storeId: string, input: AdjustmentInput): Promise<Adjustment>;
+  deleteAdjustment(adjustmentId: string): Promise<void>;
+
+  /** 내 알림 (최근 순) */
+  listNotifications(storeId: string): Promise<Notification[]>;
+  /** ids 생략 시 모두 읽음 */
+  markNotificationsRead(storeId: string, ids?: string[]): Promise<void>;
+}
+
+export interface SettlementStatus {
+  month: string;
+  from: string;
+  to: string;
+  period: SettlementPeriod | null;
+  /** 마감을 막는 이유 (비어 있으면 마감 가능) */
+  blockers: string[];
+  /** 마감 전에 확인할 것 (막지는 않음) */
+  notes: string[];
+  adjustments: Adjustment[];
 }
 
 export interface Backend {

@@ -157,6 +157,24 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
       if (log.action === "create") return { title: `${subject}님이 ${kind} 요청을 보냈습니다`, lines: [a.date ? dayLabel(a.date) : ""].filter(Boolean) };
       return { title: `${subject}님의 ${kind} 요청: ${STATUS_LABEL[a.status]}`, lines: a.decisionNote ? [a.decisionNote] : [] };
     }
+    case "payroll_period":
+      return {
+        title: log.reason ?? "정산을 마감했습니다",
+        lines: [`명세서 ${String(after?.payslips ?? 0)}건 · 지급 합계 ${formatWon(Number(after?.total ?? 0))}`],
+      };
+    case "payslip": {
+      const m = Number(String(after?.month ?? "").slice(5));
+      if (after?.disputeNote) return { title: `${subject}님이 ${m}월 명세서에 이의를 제기했습니다`, lines: [String(after.disputeNote)] };
+      return { title: `${subject}님이 ${m}월 명세서를 확인했습니다`, lines: [] };
+    }
+    case "adjustment": {
+      const x = (after ?? before) as Obj | null;
+      const amount = Number(x?.amount ?? 0);
+      return {
+        title: `${subject}님 ${Number(String(x?.month ?? "").slice(5))}월 정정 항목을 ${log.action === "delete" ? "삭제" : "추가"}했습니다`,
+        lines: [`${amount > 0 ? "+" : ""}${formatWon(amount)}`],
+      };
+    }
     case "schedule": {
       const week = String(after?.weekStartDate ?? "");
       if (log.reason === "스케줄 게시") return { title: `${shortDate(week)} 주 스케줄을 게시했습니다`, lines: [] };

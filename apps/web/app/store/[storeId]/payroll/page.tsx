@@ -10,6 +10,7 @@ import { useStore } from "@/components/store-context";
 import { Avatar, Button, Card, EmptyState, SectionTitle, Spinner, cx } from "@/components/ui";
 import { memberLookup } from "@/components/calendar/common";
 import { MemberBreakdown } from "@/components/payroll/breakdown";
+import { MyPayslips, SettlementPanel, UnreadPayslipBanner } from "@/components/payroll/settlement";
 
 /**
  * 인건비 (PAY-02): 예정(스케줄) vs 확정(확정된 근무 기록).
@@ -44,6 +45,8 @@ export default function PayrollPage() {
         </Button>
       </div>
 
+      <UnreadPayslipBanner myId={me.id} />
+
       {loading || !a || !p ? (
         <Spinner />
       ) : (
@@ -53,6 +56,8 @@ export default function PayrollPage() {
               ⚠ 확인이 필요한 근무 기록 {a.pendingCount}건은 승인 전이라 확정 인건비에 빠져 있어요 →
             </Link>
           )}
+
+          {full && <SettlementPanel month={first.slice(0, 7)} member={member} />}
 
           {a.storeTotals && p.storeTotals ? (
             <StoreView actual={a} planned={p} member={member} myMemberId={me.id} full={full} today={today} />
@@ -65,6 +70,8 @@ export default function PayrollPage() {
               first={first}
             />
           )}
+
+          {!full && <MyPayslips />}
 
           <p className="px-1 text-[12px] text-muted">
             근로기준법 기준 참고용 계산이며 노무 자문을 대신하지 않아요. 확정 인건비는 확정된 근무 기록과 게시된 스케줄(주휴 개근 판정)로

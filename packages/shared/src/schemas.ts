@@ -249,6 +249,9 @@ export const createRequestInputSchema = z.discriminatedUnion("type", [
 export type CreateRequestInput = z.input<typeof createRequestInputSchema>;
 
 export const auditEntitySchema = z.enum([
+  "payroll_period",
+  "payslip",
+  "adjustment",
   "store",
   "member",
   "wage_rate",
@@ -345,3 +348,106 @@ export const shiftInputSchema = z
     { message: "휴게시간이 근무시간보다 길어요" },
   );
 export type ShiftInput = z.input<typeof shiftInputSchema>;
+
+/* ---------- 5단계: 정산 · 명세서 · 알림 ---------- */
+
+/** 월 정산 마감 (PAY-05). 마감된 달의 근무·기록·시급은 바꿀 수 없다 */
+export const payrollPeriodSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  /** YYYY-MM */
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  from: isoDate,
+  to: isoDate,
+  status: z.literal("locked"),
+  lockedAt: z.string(),
+  lockedBy: z.string(),
+});
+export type SettlementPeriod = z.infer<typeof payrollPeriodSchema>;
+
+/**
+ * 마감 후 정정 항목 (PAY-06): 마감된 달의 오류는 원본을 고치지 않고
+ * 다음 정산(아직 마감 전인 달)에 금액으로 더하거나 뺀다.
+ */
+export const adjustmentSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  memberId: z.string(),
+  /** 반영할 정산 달 YYYY-MM */
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  /** 원 단위. 음수면 차감 */
+  amount: z.number().int(),
+  reason: z.string(),
+  /** 마감 후 지급한 정산 id (반영 전 null) */
+  payslipId: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.string(),
+});
+export type Adjustment = z.infer<typeof adjustmentSchema>;
+
+export const adjustmentInputSchema = z.object({
+  memberId: z.string().min(1, "직원을 선택해 주세요"),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  amount: z
+    .number()
+    .int("원 단위로 입력해 주세요")
+    .refine((v) => v !== 0, { message: "금액을 입력해 주세요" })
+    .refine((v) => Math.abs(v) <= 10_000_000, { message: "금액이 너무 커요" }),
+  reason: z.string().trim().min(1, "사유를 입력해 주세요").max(200),
+});
+export type AdjustmentInput = z.input<typeof adjustmentInputSchema>;
+
+/** 명세서 = 마감 시점 계산 결과 스냅샷 (규칙이 바뀌어도 과거 명세서는 그대로) */
+export const payslipSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  periodId: z.string(),
+  month: z.string(),
+  memberId: z.string(),
+  /** 마감 시점 이름·포지션·매장명 (나중에 바뀌어도 명세서는 그대로) */
+  snapshot: z.object({
+    storeName: z.string(),
+    memberName: z.string(),
+    position: z.string().nullable(),
+    deductionType: z.enum(["none", "withholding33"]),
+    employeeScale: z.string(),
+    hourlyWages: z.array(z.object({ hourlyWage: z.number(), from: isoDate })),
+  }),
+  /** payroll-engine MemberPayroll (JSON) */
+  result: z.any(),
+  adjustments: z.array(z.object({ id: z.string(), amount: z.number().int(), reason: z.string() })),
+  /** 계산 결과 지급액 + 정정 항목 */
+  gross: z.number().int(),
+  deductions: z.array(z.object({ type: z.string(), amount: z.number().int() })),
+  net: z.number().int(),
+  issuedAt: z.string(),
+  acknowledgedAt: z.string().nullable(),
+  disputeNote: z.string().nullable(),
+  disputedAt: z.string().nullable(),
+});
+export type Payslip = z.infer<typeof payslipSchema>;
+
+/** 앱 안 알림 (웹 푸시·알림톡은 서버 연결 단계에서) */
+export const notificationKindSchema = z.enum([
+  "schedule_published",
+  "shift_changed",
+  "request",
+  "attendance",
+  "payslip",
+  "payslip_response",
+]);
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
+
+export const notificationSchema = z.object({
+  id: z.string(),
+  storeId: z.string(),
+  userId: z.string(),
+  kind: notificationKindSchema,
+  title: z.string(),
+  body: z.string(),
+  /** 매장 안 경로 (예: "requests", "payslips/abc") */
+  link: z.string().nullable(),
+  createdAt: z.string(),
+  readAt: z.string().nullable(),
+});
+export type Notification = z.infer<typeof notificationSchema>;

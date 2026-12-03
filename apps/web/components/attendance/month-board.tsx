@@ -56,6 +56,8 @@ export function MonthBoard() {
   const shifts = useQuery((r) => r.listShifts(store.id, first, last), [store.id, first, last]);
   const weeks = useQuery((r) => r.listWeekStatuses(store.id, storeWeekStart(store, first), last), [store.id, first, last]);
   const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const settlement = useQuery((r) => r.getSettlement(store.id, first.slice(0, 7)), [store.id, first]);
+  const locked = !!settlement.data?.period;
   const member = useMemo(() => memberLookup(members.data), [members.data]);
   const approve = useMutation(async (r, ids: string[]) => {
     for (const id of ids) await r.approveAttendance(id);
@@ -109,7 +111,7 @@ export function MonthBoard() {
     return { ids, dates, cells, totals, pending: recs.filter((r) => r.status === "pending") };
   }, [records.data, shifts.data, weeks.data, members.data, first, last, store]);
 
-  const canDecide = (memberId: string) => memberId !== me.id || me.role === "owner";
+  const canDecide = (memberId: string) => !locked && (memberId !== me.id || me.role === "owner");
   const decidable = board.pending.filter((r) => canDecide(r.memberId));
   const sum = (k: "confirmed" | "pending" | "changed") => board.totals.reduce((a, t) => a + t[k], 0);
   const cell = open ? board.cells.get(`${open.date}|${open.memberId}`) : undefined;
@@ -137,6 +139,11 @@ export function MonthBoard() {
             <Summary label="변동·결근" value={`${sum("changed")}건`} />
           </div>
 
+          {locked && (
+            <p className="rounded-xl bg-surface-2 px-4 py-2.5 text-sm text-muted">
+              🔒 {Number(first.slice(5, 7))}월은 정산이 마감돼 보기만 할 수 있어요. 잘못된 부분은 다음 달 정정 항목으로 반영해 주세요.
+            </p>
+          )}
           {decidable.length > 0 && (
             <Card className="flex items-center gap-3 p-3">
               <p className="flex-1 text-sm">

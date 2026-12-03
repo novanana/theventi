@@ -46,6 +46,11 @@ export default function WorkLogPage() {
 
   const records = useQuery((r) => r.listAttendance(store.id, from, today), [store.id, from, today]);
   const shifts = useQuery((r) => r.listShifts(store.id, from, today), [store.id, from, today]);
+  // 최근 2주에 걸친 달 중 정산이 마감된 달 (그 날짜는 고칠 수 없다)
+  const lockA = useQuery((r) => r.getSettlement(store.id, from.slice(0, 7)), [store.id, from]);
+  const lockB = useQuery((r) => r.getSettlement(store.id, today.slice(0, 7)), [store.id, today]);
+  const locked = (date: string) =>
+    [lockA.data, lockB.data].some((x) => x?.period && x.from <= date && date <= x.to);
 
   if (records.loading || shifts.loading) return <Spinner />;
 
@@ -80,7 +85,7 @@ export default function WorkLogPage() {
             <Card className="p-0">
               <ul className="divide-y divide-border">
                 {items.map((it) => (
-                  <DayRow key={it.key} item={it} onSheet={setSheet} />
+                  <DayRow key={it.key} item={it} onSheet={setSheet} locked={locked(it.date)} />
                 ))}
               </ul>
             </Card>
@@ -112,7 +117,7 @@ export default function WorkLogPage() {
   );
 }
 
-function DayRow({ item, onSheet }: { item: DayItem; onSheet: (s: Sheet) => void }) {
+function DayRow({ item, onSheet, locked }: { item: DayItem; onSheet: (s: Sheet) => void; locked: boolean }) {
   const { store } = useStore();
   const { shift, record } = item;
   const nowLocal = isoToLocal(new Date().toISOString(), store.timezone);
@@ -185,7 +190,7 @@ function DayRow({ item, onSheet }: { item: DayItem; onSheet: (s: Sheet) => void 
           </p>
           {detail}
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">{actions}</div>
+        <div className="flex shrink-0 flex-col items-end gap-1">{locked ? <span className="text-[12px] text-muted">🔒 정산 마감</span> : actions}</div>
       </div>
       <ErrorText>{absent.error ?? undo.error}</ErrorText>
     </li>

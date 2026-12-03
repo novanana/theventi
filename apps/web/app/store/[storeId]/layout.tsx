@@ -11,6 +11,29 @@ import { BottomTabs } from "@/components/bottom-tabs";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge, buttonClass, EmptyState, Select, Spinner } from "@/components/ui";
 
+/** 헤더 알림 종: 안 읽은 알림 수 */
+function NotificationBell({ storeId }: { storeId: string }) {
+  const list = useQuery((r) => r.listNotifications(storeId), [storeId]);
+  const unread = (list.data ?? []).filter((n) => !n.readAt).length;
+  return (
+    <Link
+      href={`/store/${storeId}/notifications`}
+      aria-label={unread ? `알림 ${unread}개 안 읽음` : "알림"}
+      className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-text"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" />
+        <path d="M10.3 20a1.94 1.94 0 0 0 3.4 0" />
+      </svg>
+      {unread > 0 && (
+        <span className="absolute -right-0.5 -top-0.5 min-w-[18px] rounded-full bg-accent px-1 text-center text-[11px] font-bold leading-[18px] text-accent-fg">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </Link>
+  );
+}
+
 function StoreShell({ children }: { children: ReactNode }) {
   const { storeId } = useParams<{ storeId: string }>();
   const router = useRouter();
@@ -36,7 +59,7 @@ function StoreShell({ children }: { children: ReactNode }) {
 
   return (
     <StoreProvider store={store} me={membership}>
-      <header className="sticky top-0 z-10 border-b border-border bg-bg/90 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-border bg-bg/90 backdrop-blur print:hidden">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
           {myStores.data && myStores.data.length > 1 ? (
             <Select
@@ -57,13 +80,16 @@ function StoreShell({ children }: { children: ReactNode }) {
             </Link>
           )}
           <Badge tone={membership.role === "owner" ? "accent" : "neutral"}>{ROLE_LABEL[membership.role]}</Badge>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell storeId={store.id} />
             <ThemeToggle />
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-2xl px-4 pb-28 pt-4">{children}</main>
-      <BottomTabs storeId={store.id} />
+      <main className="mx-auto max-w-2xl px-4 pb-28 pt-4 print:max-w-none print:p-0">{children}</main>
+      <div className="print:hidden">
+        <BottomTabs storeId={store.id} />
+      </div>
     </StoreProvider>
   );
 }
