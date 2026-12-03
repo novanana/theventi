@@ -1,10 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ROLE_LABEL, formatWon, shiftSpan, type AuditLog, type Role, type Shift } from "@theventi/shared";
+import {
+  ROLE_LABEL,
+  formatWon,
+  shiftSpan,
+  type AttendanceRecord,
+  type AuditLog,
+  type ChangeRequest,
+  type Role,
+  type Shift,
+} from "@theventi/shared";
 import { dayLabel, shortDate, timeLabel } from "@/lib/calendar";
 import { useQuery } from "@/lib/hooks";
-import { formatDateTime } from "@/lib/format";
+import { formatClock, formatDateTime } from "@/lib/format";
 import { useStore } from "@/components/store-context";
 import { Card, EmptyState, Spinner } from "@/components/ui";
 
@@ -65,6 +74,19 @@ function shiftText(s: Shift): string {
   return `${dayLabel(s.businessDate)} ${timeLabel(sp.start)}–${timeLabel(sp.end)}${extra.length ? ` (${extra.join(", ")})` : ""}`;
 }
 
+function attendanceText(r: AttendanceRecord): string {
+  return `${dayLabel(r.businessDate)} ${formatClock(r.clockInAt)}–${r.clockOutAt ? formatClock(r.clockOutAt) : "근무 중"}${r.breakMinutes ? ` (휴게 ${r.breakMinutes}분)` : ""}`;
+}
+
+const REQUEST_LABEL: Record<ChangeRequest["type"], string> = { swap: "교대", leave: "휴무", correction: "기록 정정" };
+const STATUS_LABEL: Record<ChangeRequest["status"], string> = {
+  pending: "대기",
+  accepted: "상대 수락",
+  approved: "승인",
+  rejected: "반려",
+  cancelled: "취소",
+};
+
 function describe(log: AuditLog, nameOf: (id: string | null) => string): { title: string; lines: string[] } {
   const subject = nameOf(log.subjectUserId);
   const after = log.after as Obj | null;
@@ -97,6 +119,32 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
       if (log.action === "create" && a) return { title: `${subject}님 근무를 추가했습니다`, lines: [shiftText(a)] };
       if (log.action === "delete" && b) return { title: `${subject}님 근무를 삭제했습니다`, lines: [shiftText(b)] };
       return { title: `${subject}님 근무를 변경했습니다`, lines: b && a ? [`${shiftText(b)} → ${shiftText(a)}`] : [] };
+    }
+    case "attendance": {
+      const a = log.after as AttendanceRecord | null;
+      const b = log.before as AttendanceRecord | null;
+      if (log.action === "create" && a) {
+        return { title: a.clockOutAt ? `${subject}님 근무 기록이 추가됐습니다` : `${subject}님이 출근했습니다`, lines: [attendanceText(a)] };
+      }
+      if (log.action === "delete" && b) return { title: `${subject}님 근무 기록을 삭제했습니다`, lines: [attendanceText(b)] };
+      if (a && b && !b.clockOutAt && a.clockOutAt) {
+        return {
+          title: `${subject}님이 퇴근했습니다`,
+          lines: [attendanceText(a), a.status === "approved" ? "스케줄과 일치해 자동 확정" : "확인 필요"],
+        };
+      }
+      if (a && b) {
+        const changed = attendanceText(a) !== attendanceText(b);
+        return { title: `${subject}님 근무 기록을 ${changed ? "수정해 " : ""}확정했습니다`, lines: changed ? [`${attendanceText(b)} → ${attendanceText(a)}`] : [attendanceText(a)] };
+      }
+      return { title: "근무 기록 변경", lines: [] };
+    }
+    case "request": {
+      const a = log.after as ChangeRequest | null;
+      if (!a) return { title: "요청 변경", lines: [] };
+      const kind = REQUEST_LABEL[a.type];
+      if (log.action === "create") return { title: `${subject}님이 ${kind} 요청을 보냈습니다`, lines: [a.date ? dayLabel(a.date) : ""].filter(Boolean) };
+      return { title: `${subject}님의 ${kind} 요청: ${STATUS_LABEL[a.status]}`, lines: a.decisionNote ? [a.decisionNote] : [] };
     }
     case "schedule": {
       const week = String(after?.weekStartDate ?? "");

@@ -25,3 +25,9 @@ export const MEMBER_COLORS = [
 ] as const;
 
 export const WEEKDAY_LABEL = ["일", "월", "화", "수", "목", "금", "토"] as const;
+
+/** 출퇴근이 스케줄과 이 시간(분) 이상 다르면 "확인 필요" (PRD 8.1) */
+export const ATTENDANCE_TOLERANCE_MINUTES = 10;
+
+/** 근무 시작 몇 분 전부터 출근을 그 근무와 연결할지 */
+export const CLOCK_IN_EARLY_WINDOW_MINUTES = 120;

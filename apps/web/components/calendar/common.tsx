@@ -36,6 +36,8 @@ export function warningText(w: ScheduleWarning, member: MemberLookup): string {
       return `${name}: ${shortDate(w.weekStart)} 주 ${formatMinutes(w.workMinutes)} — 주 52시간 초과`;
     case "invalid_entry":
       return `${name}: ${shortDate(w.date)} ${w.message}`;
+    case "on_leave":
+      return `${name}: ${shortDate(w.date)} 휴무가 승인된 날에 근무가 있어요`;
   }
 }
 

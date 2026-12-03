@@ -17,6 +17,8 @@ export type Action =
   | "audit.viewAll"
   | "schedule.edit"
   | "attendance.approve"
+  | "request.create"
+  | "request.decide"
   | "payroll.lock";
 
 const MATRIX: Record<Role, ReadonlySet<Action>> = {
@@ -31,10 +33,19 @@ const MATRIX: Record<Role, ReadonlySet<Action>> = {
     "audit.viewAll",
     "schedule.edit",
     "attendance.approve",
+    "request.decide",
     "payroll.lock",
   ]),
-  manager: new Set<Action>(["member.invite.staff", "audit.viewAll", "schedule.edit", "attendance.approve"]),
-  staff: new Set<Action>(),
+  manager: new Set<Action>([
+    "member.invite.staff",
+    "audit.viewAll",
+    "schedule.edit",
+    "attendance.approve",
+    "request.create",
+    "request.decide",
+  ]),
+  // 교대·휴무 요청은 매니저·직원 (PRD 3.2). 출퇴근·정정 요청은 본인 기록이라 모든 멤버 가능
+  staff: new Set<Action>(["request.create"]),
 };
 
 export function can(role: Role, action: Action): boolean {

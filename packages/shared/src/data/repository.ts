@@ -1,7 +1,11 @@
 import type { PayrollReport, PayrollTotals, PayrollWarning } from "@theventi/payroll-engine";
 import type { Role } from "../constants";
 import type {
+  AttendanceEdit,
+  AttendanceRecord,
   AuditLog,
+  ChangeRequest,
+  CreateRequestInput,
   CreateStoreInput,
   Invite,
   Schedule,
@@ -67,10 +71,13 @@ export interface WeekStatus {
 }
 
 /** 스케줄 충돌·법정 기준 경고 (시급과 무관한 것만: 중복 배정, 휴게 미부여, 주 52시간) */
-export type ScheduleWarning = Extract<
-  PayrollWarning,
-  { code: "overlapping_entries" | "insufficient_break" | "weekly_max_exceeded" | "invalid_entry" }
-> & { memberId: string };
+export type ScheduleWarning =
+  | (Extract<
+      PayrollWarning,
+      { code: "overlapping_entries" | "insufficient_break" | "weekly_max_exceeded" | "invalid_entry" }
+    > & { memberId: string })
+  /** 휴무가 승인된 날에 근무 배정 (SCH-07) */
+  | { code: "on_leave"; memberId: string; entryId: string; date: string };
 
 /**
  * 예정 인건비 (PAY-02). 열람 범위는 권한에 따라 서버(백엔드)가 자른다.
@@ -85,6 +92,14 @@ export interface PlannedPayroll {
   /** 매장 전체 직원의 인건비를 다 볼 수 있는지 */
   fullAccess: boolean;
   warnings: ScheduleWarning[];
+}
+
+/** 확정 인건비 (승인된 출퇴근 기록 기준) */
+export interface ActualPayroll extends PlannedPayroll {
+  /** 확정 계산에 반영한 마지막 날 (오늘 이후는 아직 확정 아님) */
+  cutoff: string;
+  /** 승인 대기라 확정에서 빠진 기록 수 (볼 수 있는 범위) */
+  pendingCount: number;
 }
 
 export type ShiftChange =
@@ -139,6 +154,26 @@ export interface Repository {
   /** 예정 인건비: 보이는 근무 기준 (사장님·매니저는 초안 포함) */
   getPlannedPayroll(storeId: string, from: string, to: string): Promise<PlannedPayroll>;
   previewShiftChange(storeId: string, change: ShiftChange): Promise<ShiftChangePreview>;
+
+  /* 출퇴근 (4단계) */
+  /** 서버 시각으로 출근. 게시된 내 근무 중 가까운 것과 연결 */
+  clockIn(storeId: string): Promise<AttendanceRecord>;
+  clockOut(storeId: string): Promise<AttendanceRecord>;
+  /** 직원은 본인 기록만, 사장님·매니저는 전체 */
+  listAttendance(storeId: string, from: string, to: string): Promise<AttendanceRecord[]>;
+  /** 승인 (edit 를 주면 고쳐서 승인 — 사유 필수, 이력에 남음) */
+  approveAttendance(recordId: string, edit?: AttendanceEdit & { reason: string }): Promise<AttendanceRecord>;
+  deleteAttendance(recordId: string, reason: string): Promise<void>;
+  getActualPayroll(storeId: string, from: string, to: string): Promise<ActualPayroll>;
+
+  /* 요청함 (4단계) */
+  listRequests(storeId: string): Promise<ChangeRequest[]>;
+  createRequest(storeId: string, input: CreateRequestInput): Promise<ChangeRequest>;
+  /** 교대 상대의 수락/거절 */
+  respondSwap(requestId: string, accept: boolean): Promise<ChangeRequest>;
+  /** 관리자 승인/반려 → 승인 시 스케줄·기록에 반영 */
+  decideRequest(requestId: string, approve: boolean, note?: string): Promise<ChangeRequest>;
+  cancelRequest(requestId: string): Promise<ChangeRequest>;
 }
 
 export interface Backend {
