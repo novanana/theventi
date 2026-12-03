@@ -1,0 +1,140 @@
+"use client";
+
+import Link from "next/link";
+import { ROLE_LABEL, formatWon, type AuditLog, type Role } from "@theventi/shared";
+import { useQuery } from "@/lib/hooks";
+import { formatDateTime } from "@/lib/format";
+import { useStore } from "@/components/store-context";
+import { Card, EmptyState, Spinner } from "@/components/ui";
+
+type Obj = Record<string, unknown>;
+
+const FIELD_LABEL: Record<string, string> = {
+  name: "매장 이름",
+  businessHours: "영업시간",
+  employeeScale: "근로자 수",
+  payCycle: "급여 주기",
+  weekStart: "주 시작 요일",
+  visibility: "공개 범위",
+  role: "역할",
+  position: "포지션",
+  deductionType: "공제 방식",
+  status: "상태",
+};
+
+const VALUE_LABEL: Record<string, string> = {
+  under5: "5인 미만",
+  "5plus": "5인 이상",
+  monthly: "월급",
+  biweekly: "2주",
+  weekly: "주급",
+  none: "미적용",
+  withholding33: "3.3%",
+  active: "재직",
+  inactive: "퇴사",
+  ...ROLE_LABEL,
+};
+
+function show(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "없음";
+  if (typeof v === "string") return VALUE_LABEL[v] ?? v;
+  if (typeof v === "boolean") return v ? "켬" : "끔";
+  if (typeof v === "object") {
+    const o = v as Obj;
+    if ("open" in o && "close" in o) return `${o.open}~${o.close}`;
+    return Object.entries(o)
+      .map(([k, val]) => `${k === "managerCanViewWages" ? "매니저 시급 열람" : k === "staffCanViewStoreTotal" ? "직원 총 인건비 열람" : k}: ${show(val)}`)
+      .join(", ");
+  }
+  return String(v);
+}
+
+function diff(before: unknown, after: unknown): string[] {
+  if (!before || !after || typeof before !== "object" || typeof after !== "object") return [];
+  const b = before as Obj;
+  const a = after as Obj;
+  return Object.keys(FIELD_LABEL)
+    .filter((k) => k in a && JSON.stringify(b[k]) !== JSON.stringify(a[k]))
+    .map((k) => `${FIELD_LABEL[k]}: ${show(b[k])} → ${show(a[k])}`);
+}
+
+function describe(log: AuditLog, nameOf: (id: string | null) => string): { title: string; lines: string[] } {
+  const subject = nameOf(log.subjectUserId);
+  const after = log.after as Obj | null;
+  const before = log.before as Obj | null;
+  switch (log.entity) {
+    case "store":
+      return log.action === "create"
+        ? { title: "매장을 만들었습니다", lines: [] }
+        : { title: "매장 설정을 변경했습니다", lines: diff(before, after) };
+    case "invite":
+      return log.action === "create"
+        ? { title: `${show(after?.role)} 초대 코드를 만들었습니다`, lines: [String(after?.code ?? "")] }
+        : { title: "초대 코드를 취소했습니다", lines: [String(before?.code ?? "")] };
+    case "member":
+      if (log.action === "create") return { title: `${subject}님이 매장에 참여했습니다`, lines: [`역할: ${show(after?.role)}`] };
+      if (after?.status === "inactive" && before?.status === "active") return { title: `${subject}님을 매장에서 내보냈습니다`, lines: [] };
+      return { title: `${subject}님의 정보를 변경했습니다`, lines: diff(before, after) };
+    case "wage_rate":
+      if (!after) return { title: `${subject}님의 시급을 변경했습니다`, lines: [] };
+      return {
+        title: `${subject}님의 시급을 설정했습니다`,
+        lines: [
+          `${before ? formatWon(before.hourlyWage as number) : "없음"} → ${formatWon(after.hourlyWage as number)}`,
+          `적용 시작일 ${after.effectiveFrom}`,
+        ],
+      };
+  }
+}
+
+export default function HistoryPage() {
+  const { store, can } = useStore();
+  const logs = useQuery((r) => r.listAuditLogs(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+
+  const names = new Map<string, { name: string; role: Role }>(
+    (members.data ?? []).map((m) => [m.user.id, { name: m.user.name, role: m.member.role }]),
+  );
+  const nameOf = (id: string | null) => (id ? (names.get(id)?.name ?? "(퇴사자)") : "");
+
+  return (
+    <div>
+      <Link href={`/store/${store.id}/settings`} className="text-sm text-muted hover:text-text">
+        ← 설정
+      </Link>
+      <h1 className="mt-2 text-xl font-bold">변경 이력</h1>
+      <p className="mb-4 mt-1 text-sm text-muted">
+        {can("audit.viewAll") ? "매장의 모든 변경 기록입니다." : "나와 관련된 변경 기록입니다."} 기록은 수정·삭제할 수 없어요.
+      </p>
+
+      {logs.loading ? (
+        <Spinner />
+      ) : !logs.data || logs.data.length === 0 ? (
+        <EmptyState title="아직 기록이 없어요" />
+      ) : (
+        <Card className="p-0">
+          <ol className="divide-y divide-border">
+            {logs.data.map((log) => {
+              const { title, lines } = describe(log, nameOf);
+              const actor = names.get(log.actorId);
+              return (
+                <li key={log.id} className="px-4 py-3">
+                  <p className="text-[15px] font-medium">{title}</p>
+                  {lines.filter(Boolean).map((l) => (
+                    <p key={l} className="text-sm text-muted">
+                      {l}
+                    </p>
+                  ))}
+                  {log.reason && <p className="text-sm text-muted">사유: {log.reason}</p>}
+                  <p className="mt-1 text-xs text-muted">
+                    {actor ? `${actor.name} (${ROLE_LABEL[actor.role]})` : nameOf(log.actorId)} · {formatDateTime(log.createdAt)}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        </Card>
+      )}
+    </div>
+  );
+}

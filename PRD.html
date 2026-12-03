@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>매장 스케줄 PRD</title>
+<meta name="description" content="식당·카페 사장님과 직원이 함께 보는 시간대별 근무 스케줄 달력 + 인건비 자동 계산 서비스의 제품 요구사항 문서">
+<style>
+:root{
+  --bg:#f7f6f3; --surface:#ffffff; --surface-2:#f1efea; --text:#1f1d1a; --muted:#6b665e;
+  --border:#e3dfd7; --accent:#b4572e; --accent-soft:#f6e6dc; --ok:#2f7a4f; --warn:#a86a10;
+  --code-bg:#f3f1ec; --tag-bg:#ece9e2;
+  --c1:#d9822b; --c2:#3f7fbf; --c3:#4f9a6a; --c4:#9a5fb0; --c5:#c0504d;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#171614; --surface:#201e1b; --surface-2:#2a2824; --text:#ece8e1; --muted:#a39d93;
+    --border:#38352f; --accent:#e08a5f; --accent-soft:#3a2a21; --ok:#6cc08d; --warn:#e0a84a;
+    --code-bg:#262420; --tag-bg:#2f2c27;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#171614; --surface:#201e1b; --surface-2:#2a2824; --text:#ece8e1; --muted:#a39d93;
+  --border:#38352f; --accent:#e08a5f; --accent-soft:#3a2a21; --ok:#6cc08d; --warn:#e0a84a;
+  --code-bg:#262420; --tag-bg:#2f2c27;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;
+  line-height:1.7;font-size:15.5px;-webkit-font-smoothing:antialiased}
+.layout{max-width:1160px;margin:0 auto;padding:0 16px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)} nav.toc{position:static!important;max-height:none!important}}
+header.doc-head{max-width:1160px;margin:0 auto;padding:48px 16px 24px}
+header.doc-head h1{font-size:30px;line-height:1.3;margin:6px 0 10px;letter-spacing:-.01em}
+.eyebrow{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.06em}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:13.5px}
+nav.toc{position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow:auto;padding:16px 0;font-size:13.5px}
+nav.toc ol{list-style:none;margin:0;padding:0}
+nav.toc li{margin:2px 0}
+nav.toc a{color:var(--muted);text-decoration:none;display:block;padding:4px 10px;border-left:2px solid var(--border)}
+nav.toc a:hover{color:var(--text);border-left-color:var(--accent)}
+main{min-width:0;padding-bottom:80px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:26px 28px;margin:0 0 22px}
+@media (max-width:600px){section{padding:20px 16px}}
+section>h2{font-size:21px;margin:0 0 4px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.num{color:var(--accent);font-variant-numeric:tabular-nums}
+.sid{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:500;color:var(--muted);
+  background:var(--tag-bg);padding:2px 8px;border-radius:6px}
+h3{font-size:16.5px;margin:24px 0 8px}
+h3 .sid{margin-left:6px}
+p{margin:8px 0}
+.lead{color:var(--muted);margin:2px 0 14px}
+ul,ol{padding-left:20px;margin:8px 0}
+li{margin:3px 0}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+code{background:var(--code-bg);padding:1px 5px;border-radius:4px}
+pre{background:var(--code-bg);padding:14px 16px;border-radius:8px;overflow-x:auto;line-height:1.55;border:1px solid var(--border)}
+.table-wrap{overflow-x:auto;margin:10px 0;border:1px solid var(--border);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:14px;min-width:560px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface-2);font-weight:600;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.p0{background:var(--accent-soft);color:var(--accent)}
+.p1{background:var(--tag-bg);color:var(--text)}
+.p2{background:var(--tag-bg);color:var(--muted)}
+.callout{background:var(--accent-soft);border-left:3px solid var(--accent);padding:12px 16px;border-radius:6px;margin:12px 0}
+.callout.note{background:var(--surface-2);border-left-color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:12px 0}
+.card{border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--surface-2)}
+.card h4{margin:0 0 6px;font-size:15px}
+.card p,.card ul{font-size:14px;margin:4px 0}
+/* timeline mock */
+.tl{border:1px solid var(--border);border-radius:10px;padding:14px;overflow-x:auto;background:var(--surface-2)}
+.tl-inner{min-width:620px}
+.tl-row{display:grid;grid-template-columns:72px 1fr;align-items:center;height:30px}
+.tl-name{font-size:13px;color:var(--muted)}
+.tl-track{position:relative;height:20px;background:repeating-linear-gradient(90deg,var(--border) 0 1px,transparent 1px calc(100%/14));border-radius:4px}
+.tl-bar{position:absolute;top:0;height:20px;border-radius:4px;font-size:11px;color:#fff;padding:0 6px;line-height:20px;white-space:nowrap;overflow:hidden}
+.tl-axis{display:grid;grid-template-columns:72px repeat(14,1fr);font-size:11px;color:var(--muted);margin-top:4px}
+.tl-heat{display:grid;grid-template-columns:72px repeat(14,1fr);gap:2px;margin-top:8px;font-size:11px;color:var(--muted);align-items:center}
+.tl-heat span.h{height:12px;border-radius:2px;background:var(--accent)}
+.legend{font-size:12.5px;color:var(--muted);margin-top:8px}
+footer{color:var(--muted);font-size:13px;text-align:center;padding:24px 16px 48px}
+</style>
+</head>
+<body>
+
+<header class="doc-head" id="doc-header">
+  <div class="eyebrow">PRODUCT REQUIREMENTS DOCUMENT</div>
+  <h1>매장 공유 스케줄 달력 &amp; 인건비 자동 계산 서비스</h1>
+  <div class="meta">
+    <span>문서 버전: v0.1 (초안)</span>
+    <span>작성일: 2026-12-02</span>
+    <span>상태: 검토 중</span>
+    <span>대상: 소규모 식당·카페 (직원 2~15명)</span>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="목차" id="doc-toc">
+  <ol>
+    <li><a href="#sec-overview">1. 개요</a></li>
+    <li><a href="#sec-problem-goals">2. 문제 정의 &amp; 목표</a></li>
+    <li><a href="#sec-personas-roles">3. 사용자 &amp; 권한</a></li>
+    <li><a href="#sec-user-scenarios">4. 핵심 시나리오</a></li>
+    <li><a href="#sec-scope">5. 범위 (MVP)</a></li>
+    <li><a href="#sec-feature-schedule">6. 기능: 스케줄 달력</a></li>
+    <li><a href="#sec-feature-payroll">7. 기능: 인건비 계산</a></li>
+    <li><a href="#sec-feature-transparency">8. 기능: 투명성·합의</a></li>
+    <li><a href="#sec-ia-screens">9. 화면 구조 (IA)</a></li>
+    <li><a href="#sec-tech-architecture">10. 기술 아키텍처</a></li>
+    <li><a href="#sec-data-model">11. 데이터 모델</a></li>
+    <li><a href="#sec-api">12. API 구조</a></li>
+    <li><a href="#sec-project-structure">13. 프로젝트 구조</a></li>
+    <li><a href="#sec-nfr">14. 비기능 요구사항</a></li>
+    <li><a href="#sec-metrics">15. 성공 지표</a></li>
+    <li><a href="#sec-roadmap">16. 로드맵</a></li>
+    <li><a href="#sec-risks-open-questions">17. 리스크 &amp; 오픈 이슈</a></li>
+    <li><a href="#sec-changelog">18. 변경 이력</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- ============================================================ -->
+<section id="sec-overview" data-section="overview">
+  <h2><span class="num">1.</span> 개요 <span class="sid">#sec-overview</span></h2>
+  <p class="lead">한 화면에서 “언제 누가 일하는지”와 “그래서 인건비가 얼마인지”를 사장님과 직원이 같은 숫자로 확인하는 서비스.</p>
+  <p>소규모 식당·카페는 근무표를 단톡방 사진, 엑셀, 종이 달력으로 관리하고 급여는 월말에 수기로 계산하는 경우가 많습니다. 그 결과 근무시간·수당 계산에 대한 오해가 생기고, 사장님은 인건비를 사전에 예측하기 어렵습니다.</p>
+  <p>본 서비스는 <strong>시간대별 근무 스케줄 달력</strong>과 <strong>근무 기록 기반 인건비 자동 계산</strong>을 하나로 묶고, 계산 근거를 모두에게 공개해 <strong>공정하고 투명한 운영</strong>을 돕습니다.</p>
+  <div class="grid2">
+    <div class="card"><h4>한 줄 가치</h4><p>“근무표가 곧 급여명세서의 근거가 된다.”</p></div>
+    <div class="card"><h4>형태</h4><p>모바일 우선 웹앱(PWA). 앱스토어 설치 없이 링크로 초대·접속.</p></div>
+    <div class="card"><h4>핵심 기능 2가지</h4><ul><li>시간대별 근무자 달력</li><li>근무시간 기반 인건비 자동 계산</li></ul></div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-problem-goals" data-section="problem-goals">
+  <h2><span class="num">2.</span> 문제 정의 &amp; 목표 <span class="sid">#sec-problem-goals</span></h2>
+
+  <h3>2.1 현재 문제 <span class="sid">#sec-problem-goals-pain</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>대상</th><th>문제</th><th>결과</th></tr></thead>
+    <tbody>
+      <tr><td>사장님</td><td>근무표·출퇴근·급여 계산이 각각 다른 도구에 흩어져 있음</td><td>월말 정산에 수 시간 소요, 계산 실수</td></tr>
+      <tr><td>사장님</td><td>스케줄을 짜는 시점에 인건비를 알 수 없음</td><td>인건비 초과를 사후에 인지</td></tr>
+      <tr><td>직원</td><td>내 근무시간·수당이 어떻게 계산됐는지 모름</td><td>급여에 대한 불신, 분쟁</td></tr>
+      <tr><td>직원</td><td>최신 근무표 확인·교대 요청 경로가 불명확</td><td>무단 결근·중복 출근, 단톡방 피로</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2.2 제품 목표 <span class="sid">#sec-problem-goals-objectives</span></h3>
+  <ol>
+    <li><strong>한눈에 보기</strong> — 하루/주 단위로 시간대별 근무자와 인원 밀도를 3초 안에 파악.</li>
+    <li><strong>자동 계산</strong> — 스케줄(예정)과 실제 근무(확정) 기준 인건비를 실시간 계산.</li>
+    <li><strong>투명성</strong> — 계산 공식·근거·변경 이력을 당사자 모두가 열람 가능.</li>
+    <li><strong>간단함</strong> — 사장님이 첫 주 스케줄을 10분 내에 등록 가능.</li>
+  </ol>
+
+  <h3>2.3 비목표 (Non-goals) <span class="sid">#sec-problem-goals-nongoals</span></h3>
+  <ul>
+    <li>실제 급여 이체·은행 연동 (계산·명세서까지만 제공)</li>
+    <li>세무 신고 대행, 4대보험 신고 자동화</li>
+    <li>POS·매출 관리 (향후 연동 검토)</li>
+    <li>대형 프랜차이즈 다지점 HR 시스템 수준의 기능</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-personas-roles" data-section="personas-roles">
+  <h2><span class="num">3.</span> 사용자 &amp; 권한 <span class="sid">#sec-personas-roles</span></h2>
+
+  <h3>3.1 페르소나 <span class="sid">#sec-personas-roles-personas</span></h3>
+  <div class="grid2">
+    <div class="card"><h4>사장님 (Owner)</h4><p>40대, 카페 1곳 운영, 직원 6명(파트타이머 위주). 주로 휴대폰 사용. 매주 스케줄 작성, 월 1회 급여 정산.</p></div>
+    <div class="card"><h4>매니저 (Manager)</h4><p>정직원 1명. 사장님 부재 시 스케줄 조정, 근무 기록 승인 대행.</p></div>
+    <div class="card"><h4>직원 (Staff)</h4><p>20대 아르바이트생. 이번 주 근무와 이번 달 예상 급여를 빠르게 확인하고 싶음. 교대 요청 필요.</p></div>
+  </div>
+
+  <h3>3.2 권한 매트릭스 <span class="sid">#sec-personas-roles-permissions</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>기능</th><th>Owner</th><th>Manager</th><th>Staff</th></tr></thead>
+    <tbody>
+      <tr><td>매장 설정·수당 규칙 변경</td><td>✅</td><td>—</td><td>—</td></tr>
+      <tr><td>직원 초대·시급 설정</td><td>✅</td><td>초대만</td><td>—</td></tr>
+      <tr><td>스케줄 생성·수정·게시</td><td>✅</td><td>✅</td><td>—</td></tr>
+      <tr><td>전체 스케줄 열람</td><td>✅</td><td>✅</td><td>✅</td></tr>
+      <tr><td>출퇴근 기록</td><td>✅</td><td>✅</td><td>본인</td></tr>
+      <tr><td>근무 기록 수정 승인</td><td>✅</td><td>✅</td><td>요청만</td></tr>
+      <tr><td>교대·휴무 요청</td><td>—</td><td>✅</td><td>✅</td></tr>
+      <tr><td>인건비 열람</td><td>전체</td><td>설정에 따름</td><td>본인만</td></tr>
+      <tr><td>급여 정산 확정</td><td>✅</td><td>—</td><td>확인(서명)</td></tr>
+      <tr><td>변경 이력(감사 로그) 열람</td><td>전체</td><td>전체</td><td>본인 관련</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout note">스케줄은 <strong>전원 공개</strong>, 개인 시급·급여는 <strong>본인 + 사장님만</strong> 열람이 기본값. 매장 총 인건비를 직원에게 공개할지는 매장 설정으로 선택 (→ <a href="#sec-risks-open-questions">#sec-risks-open-questions</a>).</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-user-scenarios" data-section="user-scenarios">
+  <h2><span class="num">4.</span> 핵심 시나리오 <span class="sid">#sec-user-scenarios</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>사용자</th><th>시나리오</th><th>완료 기준</th></tr></thead>
+    <tbody>
+      <tr><td>US-01</td><td>사장님</td><td>지난주 스케줄을 복사해 이번 주 근무표를 만들고, 상단에서 이번 주 예상 인건비를 확인한 뒤 게시한다.</td><td>게시 즉시 직원에게 알림, 예상 인건비 표시</td></tr>
+      <tr><td>US-02</td><td>사장님</td><td>토요일 오후 2~5시에 인원이 부족한지 히트맵으로 확인하고 근무를 추가한다.</td><td>시간대별 인원 수 시각화, 추가 시 인건비 즉시 갱신</td></tr>
+      <tr><td>US-03</td><td>직원</td><td>앱을 열면 오늘/이번 주 내 근무와 같이 일하는 사람을 본다.</td><td>첫 화면에서 1탭 이내</td></tr>
+      <tr><td>US-04</td><td>직원</td><td>출근·퇴근 버튼을 누르고, 이번 달 누적 근무시간·예상 급여를 확인한다.</td><td>계산 근거(시간×시급, 수당 항목) 펼쳐보기 가능</td></tr>
+      <tr><td>US-05</td><td>직원</td><td>금요일 근무를 다른 직원과 교대 요청하고, 상대 수락 + 사장님 승인 후 반영된다.</td><td>모든 단계 이력 기록</td></tr>
+      <tr><td>US-06</td><td>사장님</td><td>월말에 정산을 마감하고, 직원별 명세서를 발송한다. 직원은 확인 버튼을 누른다.</td><td>마감 후 수정 불가(정정 기록으로만), PDF 다운로드</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-scope" data-section="scope">
+  <h2><span class="num">5.</span> 범위 (MVP) <span class="sid">#sec-scope</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>우선순위</th><th>기능</th><th>관련 섹션</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill p0">P0</span></td><td>매장 생성, 직원 초대(링크/코드), 역할 부여</td><td>#sec-personas-roles</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>일/주/월 스케줄 달력, 근무 블록 생성·편집·복사, 게시</td><td>#sec-feature-schedule</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>시간대별 인원 히트맵</td><td>#sec-feature-schedule</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>시급 설정(이력 관리), 기본급·주휴·야간·연장 계산</td><td>#sec-feature-payroll</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>예정 인건비 vs 확정 인건비 대시보드</td><td>#sec-feature-payroll</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>출퇴근 기록(버튼), 기록 수정 요청·승인</td><td>#sec-feature-transparency</td></tr>
+      <tr><td><span class="pill p0">P0</span></td><td>변경 이력(감사 로그), 계산 근거 펼쳐보기</td><td>#sec-feature-transparency</td></tr>
+      <tr><td><span class="pill p1">P1</span></td><td>교대·휴무 요청 워크플로우</td><td>#sec-feature-transparency</td></tr>
+      <tr><td><span class="pill p1">P1</span></td><td>월 정산 마감, 명세서 PDF, 직원 확인</td><td>#sec-feature-payroll</td></tr>
+      <tr><td><span class="pill p1">P1</span></td><td>푸시/카카오 알림톡 알림</td><td>#sec-tech-architecture</td></tr>
+      <tr><td><span class="pill p2">P2</span></td><td>4대보험 공제 추정, GPS/QR 출근 인증, 다지점, POS 연동</td><td>#sec-roadmap</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-feature-schedule" data-section="feature-schedule">
+  <h2><span class="num">6.</span> 기능: 스케줄 달력 <span class="sid">#sec-feature-schedule</span></h2>
+  <p class="lead">“지금 이 시간에 누가 일하나?”에 바로 답하는 달력.</p>
+
+  <h3>6.1 뷰 구성 <span class="sid">#sec-feature-schedule-views</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>뷰</th><th>레이아웃</th><th>주 사용 목적</th></tr></thead>
+    <tbody>
+      <tr><td><strong>일간 타임라인</strong> (기본)</td><td>가로축 = 시간(영업시간), 세로축 = 직원. 근무 블록을 가로 막대로 표시. 하단에 시간대별 인원 히트맵.</td><td>오늘 누가 몇 시에 있는지, 공백 시간대 확인</td></tr>
+      <tr><td><strong>주간 그리드</strong></td><td>열 = 요일, 행 = 30분 단위 시간. 셀 안에 직원 색상 칩을 쌓아 표시.</td><td>스케줄 작성·조정 (사장님 주 사용)</td></tr>
+      <tr><td><strong>월간 달력</strong></td><td>날짜 셀에 근무자 이니셜·인원 수·일 인건비 요약</td><td>휴무·공휴일 파악, 월 흐름</td></tr>
+      <tr><td><strong>내 근무</strong> (직원)</td><td>나의 근무 목록 + 같이 일하는 사람</td><td>개인 일정 확인</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>6.2 일간 타임라인 예시 <span class="sid">#sec-feature-schedule-mock</span></h3>
+  <div class="tl" role="img" aria-label="일간 타임라인 예시: 직원별 근무 막대와 시간대별 인원 히트맵">
+    <div class="tl-inner">
+      <div class="tl-row"><div class="tl-name">김민지</div><div class="tl-track"><div class="tl-bar" style="left:0;width:42.8%;background:var(--c1)">08:00–14:00</div></div></div>
+      <div class="tl-row"><div class="tl-name">이준호</div><div class="tl-track"><div class="tl-bar" style="left:28.5%;width:35.7%;background:var(--c2)">12:00–17:00</div></div></div>
+      <div class="tl-row"><div class="tl-name">박서연</div><div class="tl-track"><div class="tl-bar" style="left:42.8%;width:57.2%;background:var(--c3)">14:00–22:00</div></div></div>
+      <div class="tl-row"><div class="tl-name">최유나</div><div class="tl-track"><div class="tl-bar" style="left:64.2%;width:35.8%;background:var(--c4)">17:00–22:00</div></div></div>
+      <div class="tl-axis"><span></span><span>08</span><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span><span>18</span><span>19</span><span>20</span><span>21</span></div>
+      <div class="tl-heat"><span>인원</span>
+        <span class="h" style="opacity:.3"></span><span class="h" style="opacity:.3"></span><span class="h" style="opacity:.3"></span><span class="h" style="opacity:.3"></span>
+        <span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span>
+        <span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span><span class="h" style="opacity:.65"></span>
+      </div>
+    </div>
+  </div>
+  <p class="legend">예시 화면. 막대 색 = 직원 고유 색, 히트맵 진하기 = 해당 시간 근무 인원 수. 상단 요약바에 “오늘 예정 인건비 ₩xxx,xxx / 총 근무 24h”를 표시.</p>
+
+  <h3>6.3 기능 요구사항 <span class="sid">#sec-feature-schedule-reqs</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>요구사항</th><th>우선순위</th></tr></thead>
+    <tbody>
+      <tr><td>SCH-01</td><td>근무 블록 생성: 직원, 날짜, 시작·종료 시각(15분 단위), 휴게시간, 메모(포지션: 홀/주방/바 등)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-02</td><td>드래그로 생성·이동·길이 조절 (모바일은 롱프레스 → 바텀시트 편집)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-03</td><td>자정을 넘기는 근무(예: 18:00–02:00) 지원</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-04</td><td>주간 복사 / 반복 근무 템플릿(“매주 월·수·금 10–15시”)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-05</td><td>초안(Draft) → 게시(Published) 상태. 게시 시 직원 알림, 게시 후 변경은 이력·알림 대상</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-06</td><td>시간대별 인원 히트맵 + 최소 인원 기준 미달 시간대 경고</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-07</td><td>충돌 검사: 같은 직원 중복 배정, 휴무 신청일 배정, 주 52시간·휴게 미부여 경고</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-08</td><td>스케줄 편집 중 인건비 실시간 미리보기(변경 전/후 차액)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>SCH-09</td><td>직원 필터, 포지션 필터, 공휴일 표시</td><td><span class="pill p1">P1</span></td></tr>
+      <tr><td>SCH-10</td><td>직원 근무 가능 시간 입력 → 스케줄 작성 시 참고 표시</td><td><span class="pill p1">P1</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-feature-payroll" data-section="feature-payroll">
+  <h2><span class="num">7.</span> 기능: 인건비 자동 계산 <span class="sid">#sec-feature-payroll</span></h2>
+  <p class="lead">스케줄(예정)과 출퇴근 기록(확정) 두 가지 기준으로 계산하고, 모든 금액에 계산 근거를 붙인다.</p>
+
+  <h3>7.1 두 가지 인건비 <span class="sid">#sec-feature-payroll-types</span></h3>
+  <div class="grid2">
+    <div class="card"><h4>예정 인건비 (Planned)</h4><p>게시된 스케줄 기준. 스케줄을 짜는 순간 예측용. 주·월 예산 대비 비교.</p></div>
+    <div class="card"><h4>확정 인건비 (Actual)</h4><p>승인된 출퇴근 기록 기준. 실제 지급 금액의 근거. 정산 마감 시 스냅샷 저장.</p></div>
+  </div>
+
+  <h3>7.2 계산 규칙 (한국 근로기준법 기준, 매장 설정으로 조정) <span class="sid">#sec-feature-payroll-rules</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>항목</th><th>계산식</th><th>적용 조건</th></tr></thead>
+    <tbody>
+      <tr><td>기본급</td><td>실근무시간(휴게 제외, 분 단위) × 시급</td><td>전원</td></tr>
+      <tr><td>주휴수당</td><td>(주 소정근로시간 ÷ 40) × 8h × 시급 &nbsp;<small>(최대 8h)</small></td><td>주 소정근로 15시간 이상 + 소정근로일 개근</td></tr>
+      <tr><td>야간 가산</td><td>22:00–06:00 근무분 × 시급 × 0.5</td><td>상시근로자 5인 이상 사업장</td></tr>
+      <tr><td>연장 가산</td><td>일 8h 또는 주 40h 초과분 × 시급 × 0.5</td><td>5인 이상 사업장</td></tr>
+      <tr><td>휴일 가산</td><td>휴일근로 8h 이내 × 0.5, 초과분 × 1.0</td><td>5인 이상 사업장</td></tr>
+      <tr><td>공제 (선택)</td><td>3.3% 원천징수 / 4대보험 추정(P2) / 미적용</td><td>직원별 설정</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout">
+    <strong>설정 가능 값 (매장 단위, 기간별 버전 관리):</strong> 사업장 규모(5인 미만/이상), 최저임금 기준 연도·금액, 급여 주기(월/2주/주), 주 시작 요일, 출퇴근 시각 반올림 단위(1/5/10/15분), 원 단위 절사 방식.
+    시급이 해당 연도 최저임금 미만이면 저장 시 경고.
+  </div>
+  <div class="callout note">법령 수치(최저임금, 가산율 등)는 코드에 하드코딩하지 않고 <code>labor_rule_sets</code> 테이블에 <em>유효기간</em>과 함께 저장 → 법 개정 시 데이터만 추가. 서비스는 “참고용 계산”임을 명시하고 노무 자문 대체가 아님을 고지.</div>
+
+  <h3>7.3 계산 엔진 설계 원칙 <span class="sid">#sec-feature-payroll-engine</span></h3>
+  <ul>
+    <li><strong>순수 함수</strong>: <code>calculate(shifts, wageHistory, ruleSet, period) → PayrollResult</code>. DB·시간대·현재시각에 의존하지 않아 단위 테스트가 쉽다.</li>
+    <li><strong>분 단위 정수 연산</strong>: 시간은 분(integer), 금액은 원(integer). 부동소수점 금지. 반올림은 최종 단계에서 1회.</li>
+    <li><strong>근무를 구간(segment)으로 분해</strong>: 각 근무를 “일반/야간/연장/휴일” 구간으로 쪼갠 뒤 구간별 시급·배율 적용 → 그대로 계산 근거(breakdown)가 된다.</li>
+    <li><strong>시급 이력 적용</strong>: 근무 시점에 유효했던 시급 사용 (월 중 시급 인상 대응).</li>
+    <li><strong>클라이언트·서버 동일 코드</strong>: 편집 중 미리보기는 브라우저에서, 확정·정산은 서버에서 같은 패키지로 계산.</li>
+    <li><strong>스냅샷</strong>: 정산 마감 시 입력값과 결과를 JSON으로 고정 저장 → 이후 규칙이 바뀌어도 과거 명세서 불변.</li>
+  </ul>
+  <pre>PayrollResult (구조 예시)
+├─ member_id, period
+├─ totals: { work_minutes, base_pay, weekly_holiday_pay, night_premium,
+│            overtime_premium, holiday_premium, gross, deductions, net }
+└─ breakdown[]: { date, shift_id, segment_type, minutes, hourly_wage,
+                  multiplier, amount, rule_ref }</pre>
+
+  <h3>7.4 기능 요구사항 <span class="sid">#sec-feature-payroll-reqs</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>ID</th><th>요구사항</th><th>우선순위</th></tr></thead>
+    <tbody>
+      <tr><td>PAY-01</td><td>직원별 시급 설정 및 변경 이력(적용 시작일)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>PAY-02</td><td>일·주·월 단위 예정/확정 인건비 요약 (매장 전체, 직원별)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>PAY-03</td><td>금액 탭 시 계산 근거 펼쳐보기 (구간별 시간×시급×배율)</td><td><span class="pill p0">P0</span></td></tr>
+      <tr><td>PAY-04</td><td>인건비 예산 설정 및 초과 경고, 매출 대비 인건비율 입력(수동)</td><td><span class="pill p1">P1</span></td></tr>
+      <tr><td>PAY-05</td><td>정산 마감(Lock) → 명세서 생성 → 직원 확인 → PDF/CSV 내보내기</td><td><span class="pill p1">P1</span></td></tr>
+      <tr><td>PAY-06</td><td>마감 후 오류는 “정정 항목”으로 다음 정산에 반영 (원본 수정 금지)</td><td><span class="pill p1">P1</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-feature-transparency" data-section="feature-transparency">
+  <h2><span class="num">8.</span> 기능: 투명성 &amp; 합의 <span class="sid">#sec-feature-transparency</span></h2>
+  <p class="lead">공정함은 “같은 데이터를 보고, 바뀐 이유를 알 수 있는 것”에서 나온다.</p>
+
+  <h3>8.1 출퇴근 기록 <span class="sid">#sec-feature-transparency-attendance</span></h3>
+  <ul>
+    <li>MVP: 직원 본인 휴대폰에서 출근/퇴근 버튼. 서버 시각으로 기록(기기 시각 사용 안 함).</li>
+    <li>스케줄과 차이가 기준(예: ±10분) 이상이면 “확인 필요” 표시 → 사장님 승인 후 확정.</li>
+    <li>기록 누락·오류는 직원이 <strong>수정 요청</strong>(사유 필수) → 승인/반려. 직접 수정 불가.</li>
+    <li>P2: 매장 Wi-Fi/QR/GPS 기반 출근 인증 옵션.</li>
+  </ul>
+
+  <h3>8.2 변경 요청 워크플로우 <span class="sid">#sec-feature-transparency-requests</span></h3>
+  <pre>교대 요청:   직원A 요청 → 직원B 수락 → 관리자 승인 → 스케줄 반영 + 양측 알림
+휴무 요청:   직원 요청(사유) → 관리자 승인/반려 → 반영
+기록 정정:   직원 요청(사유) → 관리자 승인/반려 → 확정 기록 갱신 → 인건비 재계산
+상태값:      pending → accepted(교대만) → approved | rejected | cancelled</pre>
+
+  <h3>8.3 감사 로그 <span class="sid">#sec-feature-transparency-audit</span></h3>
+  <ul>
+    <li>스케줄·근무기록·시급·규칙 변경 시 <code>누가 / 언제 / 무엇을 / 변경 전→후 / 사유</code>를 불변(append-only)으로 기록.</li>
+    <li>각 근무 블록·금액에 “이력 보기” 진입점 제공.</li>
+    <li>직원은 본인 관련 이력 전부 열람 가능.</li>
+  </ul>
+
+  <h3>8.4 정산 확인 <span class="sid">#sec-feature-transparency-signoff</span></h3>
+  <p>월 정산 마감 후 직원에게 명세서 발송 → 직원이 “확인” 또는 “이의 제기(코멘트)”. 확인 시각을 기록해 양측 합의의 근거로 남긴다.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-ia-screens" data-section="ia-screens">
+  <h2><span class="num">9.</span> 화면 구조 (IA) <span class="sid">#sec-ia-screens</span></h2>
+  <pre>앱
+├─ 로그인 / 초대 링크로 가입
+├─ 매장 선택 (복수 매장 소속 시)
+└─ 매장 홈 ─ 하단 탭
+   ├─ [달력]        일간 타임라인 | 주간 그리드 | 월간
+   │    ├─ 상단 요약바: 오늘/이번 주 예정 인건비, 총 근무시간, 인원 부족 경고
+   │    └─ 근무 블록 상세 (바텀시트): 편집 · 이력 · 교대 요청
+   ├─ [출퇴근]      출근/퇴근 버튼 · 오늘 기록 · 정정 요청
+   ├─ [인건비]      (사장님) 매장 전체 · 직원별 · 예정 vs 확정 · 예산
+   │                (직원) 내 근무시간 · 예상 급여 · 계산 근거 · 명세서
+   ├─ [요청함]      교대 · 휴무 · 기록 정정 (상태별 목록)
+   └─ [설정]        매장 정보 · 직원 관리/시급 · 수당 규칙 · 알림 · 공개 범위</pre>
+  <h3>9.1 화면 목록 <span class="sid">#sec-ia-screens-list</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Screen ID</th><th>화면</th><th>주 사용자</th></tr></thead>
+    <tbody>
+      <tr><td>SCR-AUTH</td><td>로그인·초대 수락</td><td>전체</td></tr>
+      <tr><td>SCR-CAL-DAY / WEEK / MONTH</td><td>달력 3종</td><td>전체</td></tr>
+      <tr><td>SCR-SHIFT-EDIT</td><td>근무 블록 편집 시트</td><td>Owner, Manager</td></tr>
+      <tr><td>SCR-CLOCK</td><td>출퇴근</td><td>Staff</td></tr>
+      <tr><td>SCR-PAY-STORE</td><td>매장 인건비 대시보드</td><td>Owner</td></tr>
+      <tr><td>SCR-PAY-ME</td><td>내 급여·계산 근거</td><td>Staff</td></tr>
+      <tr><td>SCR-PAYSLIP</td><td>정산 명세서</td><td>전체</td></tr>
+      <tr><td>SCR-REQUESTS</td><td>요청함</td><td>전체</td></tr>
+      <tr><td>SCR-HISTORY</td><td>변경 이력</td><td>전체</td></tr>
+      <tr><td>SCR-SETTINGS-*</td><td>매장·직원·규칙·알림 설정</td><td>Owner</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-tech-architecture" data-section="tech-architecture">
+  <h2><span class="num">10.</span> 기술 아키텍처 <span class="sid">#sec-tech-architecture</span></h2>
+  <p class="lead">소규모 팀이 빠르게 만들고 운영비를 낮게 유지하는 구성. 실시간 공유와 권한 분리가 핵심.</p>
+
+  <h3>10.1 권장 스택 <span class="sid">#sec-tech-architecture-stack</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>영역</th><th>선택</th><th>이유</th></tr></thead>
+    <tbody>
+      <tr><td>프론트엔드</td><td>Next.js (App Router) + TypeScript, Tailwind CSS</td><td>웹/PWA 하나로 모바일·PC 대응, SSR로 첫 로딩 빠름</td></tr>
+      <tr><td>달력 UI</td><td>자체 구현 타임라인(CSS Grid) + 필요 시 FullCalendar(resource timeline)</td><td>“직원×시간” 뷰가 핵심이라 커스텀 비중이 큼</td></tr>
+      <tr><td>상태/데이터</td><td>TanStack Query + Zod 스키마</td><td>서버 캐시·낙관적 업데이트, 입력 검증 공유</td></tr>
+      <tr><td>백엔드/DB</td><td>Supabase (PostgreSQL, Auth, Realtime, Edge Functions)</td><td>RLS로 역할별 데이터 접근 통제, 실시간 동기화 기본 제공</td></tr>
+      <tr><td>계산 엔진</td><td>독립 TS 패키지 <code>@app/payroll-engine</code></td><td>클라이언트 미리보기·서버 확정에 동일 로직 사용</td></tr>
+      <tr><td>날짜/시간</td><td>date-fns + date-fns-tz, 타임존 <code>Asia/Seoul</code> 고정 저장 규칙</td><td>자정 넘김·야간 구간 계산 정확성</td></tr>
+      <tr><td>알림</td><td>Web Push(PWA) → P1에서 카카오 알림톡</td><td>국내 사용자 도달률</td></tr>
+      <tr><td>PDF</td><td>서버에서 HTML → PDF (Edge Function / 별도 워커)</td><td>명세서 서식 일관성</td></tr>
+      <tr><td>배포</td><td>Vercel(프론트) + Supabase(서울 리전 권장)</td><td>지연 최소, 운영 단순</td></tr>
+      <tr><td>테스트</td><td>Vitest(계산 엔진 단위·속성 테스트), Playwright(E2E)</td><td>금액 계산은 회귀 테스트 필수</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>10.2 구성도 <span class="sid">#sec-tech-architecture-diagram</span></h3>
+  <pre>┌──────────────── 클라이언트 (PWA: Next.js) ────────────────┐
+│  달력 UI  │  출퇴근  │  인건비 대시보드  │  요청함  │  설정   │
+│        └──── payroll-engine (미리보기 계산) ────┘           │
+└───────────────┬───────────────────────▲──────────────────┘
+                │ HTTPS (REST/RPC)      │ Realtime 구독 (스케줄·요청 변경)
+┌───────────────▼───────────────────────┴──────────────────┐
+│                     Supabase                               │
+│  Auth (카카오/이메일 로그인)                                │
+│  PostgreSQL + RLS (store_id · role 기반 행 단위 권한)        │
+│  Edge Functions: 정산 확정 계산 · 명세서 PDF · 알림 발송       │
+│  Triggers: 변경 시 audit_logs 자동 기록                     │
+└───────────────┬──────────────────────────────────────────┘
+                │
+       ┌────────▼────────┐   ┌──────────────────┐
+       │ Web Push / 알림톡 │   │ Storage (PDF)     │
+       └─────────────────┘   └──────────────────┘</pre>
+
+  <h3>10.3 핵심 기술 결정 <span class="sid">#sec-tech-architecture-decisions</span></h3>
+  <ul>
+    <li><strong>권한은 DB에서 강제</strong>: 모든 테이블에 <code>store_id</code>, RLS 정책으로 “같은 매장 멤버만 조회 / 시급·급여는 본인+Owner만”. 프론트 숨김에 의존하지 않음.</li>
+    <li><strong>시간 저장</strong>: <code>timestamptz</code>(UTC)로 저장, 표시·계산 시 매장 타임존 적용. 근무일(business_date)은 별도 컬럼으로 저장해 자정 넘김 근무의 귀속일 명확화.</li>
+    <li><strong>계산 결과는 캐시, 원천은 기록</strong>: 인건비는 근무·시급·규칙에서 언제든 재계산 가능. 정산 마감분만 스냅샷 저장.</li>
+    <li><strong>감사 로그는 DB 트리거</strong>로 기록 → 앱 코드 누락 위험 제거, 테이블은 INSERT만 허용.</li>
+    <li><strong>실시간</strong>: 게시된 스케줄과 요청 상태 변경을 Realtime 채널로 구독해 모두가 같은 화면을 봄.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-data-model" data-section="data-model">
+  <h2><span class="num">11.</span> 데이터 모델 <span class="sid">#sec-data-model</span></h2>
+  <pre>stores ─┬─< store_members >── users
+        ├─< wage_rates            (member별 시급 이력)
+        ├─< labor_rule_sets       (수당 규칙 버전)
+        ├─< schedules ─< shifts ─< attendance_records
+        ├─< change_requests       (교대·휴무·기록정정)
+        ├─< payroll_periods ─< payroll_items (스냅샷)
+        └─< audit_logs</pre>
+  <div class="table-wrap"><table>
+    <thead><tr><th>테이블</th><th>주요 컬럼</th><th>비고</th></tr></thead>
+    <tbody>
+      <tr><td>stores</td><td>id, name, timezone, business_hours, employee_scale(&lt;5 / ≥5), pay_cycle, week_start, visibility_settings</td><td>매장 설정</td></tr>
+      <tr><td>users</td><td>id, name, phone, auth_provider</td><td>Supabase Auth 연동</td></tr>
+      <tr><td>store_members</td><td>id, store_id, user_id, role(owner/manager/staff), color, position, deduction_type, status, joined_at</td><td>한 사용자가 여러 매장 가능</td></tr>
+      <tr><td>wage_rates</td><td>id, member_id, hourly_wage, effective_from, effective_to</td><td>근무 시점 시급 조회</td></tr>
+      <tr><td>labor_rule_sets</td><td>id, store_id(null=기본), min_wage, night_rate, overtime_rate, holiday_rates, weekly_holiday_rule, rounding, effective_from</td><td>법령·매장 규칙 버전</td></tr>
+      <tr><td>schedules</td><td>id, store_id, week_start_date, status(draft/published), published_at, published_by</td><td>주 단위 게시 묶음</td></tr>
+      <tr><td>shifts</td><td>id, schedule_id, member_id, business_date, start_at, end_at, break_minutes, position, note, is_holiday_work</td><td>예정 근무</td></tr>
+      <tr><td>attendance_records</td><td>id, shift_id(nullable), member_id, clock_in_at, clock_out_at, break_minutes, status(pending/approved), approved_by</td><td>확정 근무</td></tr>
+      <tr><td>change_requests</td><td>id, type(swap/leave/correction), requester_id, target_member_id, shift_id, payload(json), reason, status, decided_by, decided_at</td><td>워크플로우</td></tr>
+      <tr><td>payroll_periods</td><td>id, store_id, start_date, end_date, status(open/locked), locked_at</td><td>정산 기간</td></tr>
+      <tr><td>payroll_items</td><td>id, period_id, member_id, totals(json), breakdown(json), rule_set_snapshot(json), acknowledged_at, dispute_note</td><td>명세서 스냅샷</td></tr>
+      <tr><td>audit_logs</td><td>id, store_id, actor_id, entity, entity_id, action, before(json), after(json), reason, created_at</td><td>append-only</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-api" data-section="api">
+  <h2><span class="num">12.</span> API 구조 <span class="sid">#sec-api</span></h2>
+  <p class="lead">단순 CRUD는 Supabase 클라이언트 + RLS로 처리, 규칙이 필요한 작업만 RPC/Edge Function으로 분리.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>구분</th><th>엔드포인트 (예시)</th><th>설명</th></tr></thead>
+    <tbody>
+      <tr><td>매장</td><td><code>POST /stores</code>, <code>POST /stores/:id/invites</code>, <code>POST /invites/:code/accept</code></td><td>매장 생성, 초대</td></tr>
+      <tr><td>스케줄</td><td><code>GET /stores/:id/shifts?from&amp;to</code>, <code>POST/PATCH/DELETE /shifts</code></td><td>근무 블록 CRUD</td></tr>
+      <tr><td></td><td><code>POST /schedules/:id/copy</code>, <code>POST /schedules/:id/publish</code></td><td>주간 복사, 게시(+알림)</td></tr>
+      <tr><td>출퇴근</td><td><code>POST /attendance/clock-in</code>, <code>/clock-out</code>, <code>POST /attendance/:id/approve</code></td><td>서버 시각 기록, 승인</td></tr>
+      <tr><td>요청</td><td><code>POST /requests</code>, <code>POST /requests/:id/accept|approve|reject</code></td><td>교대·휴무·정정</td></tr>
+      <tr><td>인건비</td><td><code>GET /payroll/preview?store&amp;from&amp;to&amp;basis=planned|actual</code></td><td>요약 + breakdown</td></tr>
+      <tr><td></td><td><code>POST /payroll-periods/:id/lock</code>, <code>GET /payroll-items/:id/pdf</code>, <code>POST /payroll-items/:id/acknowledge</code></td><td>마감, 명세서, 직원 확인</td></tr>
+      <tr><td>이력</td><td><code>GET /audit-logs?entity&amp;entity_id</code></td><td>변경 이력 조회</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-project-structure" data-section="project-structure">
+  <h2><span class="num">13.</span> 프로젝트 구조 <span class="sid">#sec-project-structure</span></h2>
+  <p class="lead">모노레포로 계산 엔진을 독립 패키지화. (구조 제안이며 구현은 포함하지 않음)</p>
+  <pre>theventi/
+├─ apps/
+│  └─ web/                      # Next.js PWA
+│     ├─ app/
+│     │  ├─ (auth)/login, invite/[code]
+│     │  └─ store/[storeId]/
+│     │     ├─ calendar/        # day | week | month
+│     │     ├─ clock/
+│     │     ├─ payroll/         # store dashboard, me, payslip/[id]
+│     │     ├─ requests/
+│     │     ├─ history/
+│     │     └─ settings/        # store, members, rules, notifications
+│     ├─ components/
+│     │  ├─ calendar/           # Timeline, WeekGrid, MonthGrid, ShiftBlock, Heatmap
+│     │  ├─ payroll/            # SummaryBar, Breakdown, PayslipView
+│     │  └─ ui/
+│     ├─ lib/                   # supabase client, queries, permissions
+│     └─ public/manifest.json   # PWA
+├─ packages/
+│  ├─ payroll-engine/           # 순수 TS 계산 로직 + 테스트
+│  │  ├─ src/ segment.ts, rules.ts, weekly-holiday.ts, calculate.ts
+│  │  └─ test/ (법정 사례 기반 테스트 케이스)
+│  └─ shared/                   # Zod 스키마, 타입, 상수
+├─ supabase/
+│  ├─ migrations/               # 테이블, RLS 정책, 감사 트리거
+│  ├─ functions/                # lock-payroll, render-payslip, notify
+│  └─ seed.sql
+└─ docs/PRD.html</pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-nfr" data-section="nfr">
+  <h2><span class="num">14.</span> 비기능 요구사항 <span class="sid">#sec-nfr</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>분류</th><th>요구사항</th></tr></thead>
+    <tbody>
+      <tr><td>성능</td><td>달력 첫 화면 2초 이내(4G), 근무 블록 편집 후 인건비 미리보기 200ms 이내</td></tr>
+      <tr><td>정확성</td><td>계산 엔진 테스트 커버리지 95%+, 법정 사례 기반 회귀 테스트 필수</td></tr>
+      <tr><td>보안</td><td>RLS 기반 매장·역할 격리, 시급·급여는 최소 열람 원칙, 전송 TLS</td></tr>
+      <tr><td>개인정보</td><td>개인정보보호법 준수: 수집 항목 최소화(이름·연락처), 동의 절차, 퇴사자 데이터 보관 기간 정책(임금대장 3년 보존 고려)</td></tr>
+      <tr><td>사용성</td><td>모바일 우선, 한 손 조작, 큰 터치 영역, 다크 모드</td></tr>
+      <tr><td>접근성</td><td>색만으로 직원 구분하지 않음(이니셜 병기), WCAG AA 대비</td></tr>
+      <tr><td>가용성</td><td>오프라인 시 달력 읽기 가능(PWA 캐시), 출퇴근은 온라인 필수</td></tr>
+      <tr><td>감사성</td><td>모든 변경 이력 보존, 정산 스냅샷 불변</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-metrics" data-section="metrics">
+  <h2><span class="num">15.</span> 성공 지표 <span class="sid">#sec-metrics</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>지표</th><th>정의</th><th>목표 (출시 3개월)</th></tr></thead>
+    <tbody>
+      <tr><td>활성 매장</td><td>주 1회 이상 스케줄 게시한 매장</td><td>매장 가입 대비 60%</td></tr>
+      <tr><td>직원 참여율</td><td>초대된 직원 중 주 1회 이상 접속</td><td>70%</td></tr>
+      <tr><td>스케줄 작성 시간</td><td>주간 스케줄 생성~게시 소요 시간</td><td>중앙값 10분 이하</td></tr>
+      <tr><td>정산 확인율</td><td>명세서 발송 후 직원 확인 비율</td><td>85%</td></tr>
+      <tr><td>이의 제기율</td><td>명세서 중 이의 제기 비율</td><td>5% 이하 (낮을수록 신뢰)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-roadmap" data-section="roadmap">
+  <h2><span class="num">16.</span> 로드맵 <span class="sid">#sec-roadmap</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>단계</th><th>기간(예상)</th><th>내용</th></tr></thead>
+    <tbody>
+      <tr><td>Phase 0 — 설계</td><td>2주</td><td>디자인 시안, 계산 엔진 규칙 확정·테스트 케이스 작성, DB 스키마·RLS 설계</td></tr>
+      <tr><td>Phase 1 — MVP</td><td>6주</td><td>P0 전체: 매장·초대, 달력 3종, 근무 편집·게시, 히트맵, 출퇴근, 인건비 예정/확정, 감사 로그</td></tr>
+      <tr><td>Phase 2 — 베타</td><td>4주</td><td>P1: 교대·휴무 요청, 정산 마감·명세서, 알림톡, 예산 경고. 실제 매장 3~5곳 파일럿</td></tr>
+      <tr><td>Phase 3 — 확장</td><td>이후</td><td>P2: 4대보험 추정, QR/GPS 출근, 다지점, POS 매출 연동(인건비율 자동), 네이티브 앱 검토</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-risks-open-questions" data-section="risks-open-questions">
+  <h2><span class="num">17.</span> 리스크 &amp; 오픈 이슈 <span class="sid">#sec-risks-open-questions</span></h2>
+  <h3>17.1 리스크 <span class="sid">#sec-risks-open-questions-risks</span></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>리스크</th><th>영향</th><th>대응</th></tr></thead>
+    <tbody>
+      <tr><td>노동법 해석 차이(주휴 개근 판정, 5인 산정 등)</td><td>계산 결과 분쟁</td><td>규칙을 설정값으로 노출, 계산 근거 공개, “참고용” 고지, 노무사 검수</td></tr>
+      <tr><td>출퇴근 대리 기록</td><td>신뢰 훼손</td><td>P2 위치/QR 인증, 이상 패턴 표시</td></tr>
+      <tr><td>시급 공개로 인한 직원 간 갈등</td><td>조직 분위기</td><td>시급·개인 급여는 기본 비공개, 공개 범위 매장 설정</td></tr>
+      <tr><td>사장님 입력 부담</td><td>이탈</td><td>주간 복사·템플릿, 첫 주 온보딩 가이드</td></tr>
+    </tbody>
+  </table></div>
+  <h3>17.2 결정 필요 사항 <span class="sid">#sec-risks-open-questions-decisions</span></h3>
+  <ol>
+    <li>매장 총 인건비를 직원에게 공개할지 (기본값: 비공개)</li>
+    <li>로그인 방식: 카카오 로그인만 / 휴대폰 번호 인증 / 이메일 병행</li>
+    <li>출퇴근 반올림 기본값 (근로자 불리 방향 반올림 금지 원칙 적용 여부)</li>
+    <li>수익 모델: 매장당 월 구독 / 직원 수 기준 과금 / 무료 + 정산 기능 유료</li>
+    <li>MVP에 휴게시간 자동 부여 규칙(4h→30분, 8h→1h) 포함 여부</li>
+  </ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="sec-changelog" data-section="changelog">
+  <h2><span class="num">18.</span> 변경 이력 <span class="sid">#sec-changelog</span></h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>버전</th><th>날짜</th><th>변경 섹션</th><th>내용</th></tr></thead>
+    <tbody>
+      <tr><td>v0.1</td><td>2026-12-02</td><td>전체</td><td>초안 작성</td></tr>
+    </tbody>
+  </table></div>
+  <p class="lead" style="margin-top:12px">수정 요청 시 섹션 ID(예: <code>#sec-feature-payroll-rules</code>)로 지칭하면 해당 부분만 정확히 수정할 수 있습니다.</p>
+</section>
+
+</main>
+</div>
+<footer>매장 공유 스케줄 &amp; 인건비 서비스 PRD · v0.1</footer>
+</body>
+</html>
