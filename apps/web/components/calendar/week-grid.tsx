@@ -4,7 +4,7 @@ import type { DailyTotal } from "@theventi/payroll-engine";
 import { businessSpan, minutesToHhmm, shiftSpan, todayInTz, WEEKDAY_LABEL, type Shift } from "@theventi/shared";
 import { compactWon, timeLabel, weekdayOf } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { cx } from "@/components/ui";
+import { cx, memberTint } from "@/components/ui";
 import type { MemberLookup } from "./common";
 import type { SheetTarget } from "./shift-sheet";
 
@@ -140,15 +140,15 @@ export function WeekGrid({
                       onOpen({ kind: "edit", shift: s });
                     }}
                     className={cx(
-                      "absolute overflow-hidden rounded-md px-0.5 pt-0.5 text-center text-[10px] font-bold leading-tight text-white",
-                      draft && "outline-1 outline-dashed outline-offset-[-2px] outline-white/80",
+                      "absolute overflow-hidden rounded-md px-0.5 pt-0.5 text-center text-[10px] font-bold leading-tight",
+                      draft && "outline-1 outline-dashed outline-offset-[-2px] outline-current/60",
                     )}
                     style={{
                       top: y(sp.start) + 1,
                       height: Math.max(14, y(sp.end) - y(sp.start) - 2),
                       left: `calc(${(l / lanes) * 100}% + 1px)`,
                       width: `calc(${100 / lanes}% - 2px)`,
-                      background: m.color,
+                      ...memberTint(m.color),
                     }}
                     title={`${m.name} ${timeLabel(sp.start)}–${timeLabel(sp.end)}`}
                   >

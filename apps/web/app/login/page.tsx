@@ -97,7 +97,7 @@ function LoginForm() {
                 onClick={() => signIn({ name: u.name, phone: u.phone })}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
               >
-                <Avatar name={u.name} color="#8a8379" size={32} />
+                <Avatar name={u.name} color="#8a8399" size={32} />
                 <span className="flex-1">
                   <span className="block font-medium">{u.name}</span>
                   <span className="block text-xs text-muted">{u.phone.replace(/(\d{3})(\d{3,4})(\d{4})/, "$1-$2-$3")}</span>

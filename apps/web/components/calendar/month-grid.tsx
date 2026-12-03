@@ -4,7 +4,7 @@ import type { DailyTotal } from "@theventi/payroll-engine";
 import { addDays, todayInTz, WEEKDAY_LABEL, type Shift } from "@theventi/shared";
 import { compactWon, weekdayOf } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { cx } from "@/components/ui";
+import { cx, memberTint } from "@/components/ui";
 import type { MemberLookup } from "./common";
 
 /** 월간 달력 (PRD 6.1): 날짜 칸에 근무자 이니셜 · 인원 · 일 인건비 */
@@ -77,8 +77,8 @@ export function MonthGrid({
                     return (
                       <span
                         key={id}
-                        className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                        style={{ background: m.color }}
+                        className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold"
+                        style={memberTint(m.color)}
                         title={m.name}
                       >
                         {m.name.slice(0, 1)}

@@ -22,7 +22,7 @@ export function memberLookup(members: MemberView[] | undefined): MemberLookup {
       { id: m.member.id, userId: m.user.id, name: m.user.name, color: m.member.color, position: m.member.position },
     ]),
   );
-  return (id) => map.get(id) ?? { id, userId: "", name: "(퇴사자)", color: "#8a857c", position: null };
+  return (id) => map.get(id) ?? { id, userId: "", name: "(퇴사자)", color: "#8a8399", position: null };
 }
 
 export function warningText(w: ScheduleWarning, member: MemberLookup): string {

@@ -3,7 +3,7 @@
 import { businessSpan, headcountBySlot, minutesToHhmm, shiftSpan, type Shift } from "@theventi/shared";
 import { formatMinutes, timeLabel } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { Avatar, cx } from "@/components/ui";
+import { Avatar, cx, memberTint } from "@/components/ui";
 import type { MemberInfo, MemberLookup } from "./common";
 import type { SheetTarget } from "./shift-sheet";
 
@@ -128,10 +128,10 @@ export function DayTimeline({
                       onOpen({ kind: "edit", shift: s });
                     }}
                     className={cx(
-                      "absolute inset-y-1.5 overflow-hidden rounded-lg px-1.5 text-left text-[11px] font-semibold leading-tight text-white shadow-sm",
-                      draft && "outline-2 outline-dashed outline-offset-[-2px] outline-white/70",
+                      "absolute inset-y-1.5 overflow-hidden rounded-lg px-1.5 text-left text-[11px] font-semibold leading-tight shadow-sm",
+                      draft && "outline-2 outline-dashed outline-offset-[-2px] outline-current/50",
                     )}
-                    style={{ left: pct(sp.start), width: `calc(${pct(sp.end)} - ${pct(sp.start)})`, background: m.color }}
+                    style={{ left: pct(sp.start), width: `calc(${pct(sp.end)} - ${pct(sp.start)})`, ...memberTint(m.color) }}
                     title={`${m.name} ${timeLabel(sp.start)}–${timeLabel(sp.end)}`}
                   >
                     <span className="block truncate pt-1">
@@ -160,9 +160,9 @@ export function DayTimeline({
                 key={t}
                 className={cx(
                   "flex flex-1 items-center justify-center rounded-[3px] text-[9px] font-bold tabular-nums",
-                  c === 0 ? (inBiz ? "bg-danger/25 text-danger" : "bg-surface-2") : "text-white",
+                  c === 0 ? (inBiz ? "bg-danger/25 text-danger" : "bg-surface-2") : "text-text",
                 )}
-                style={c > 0 ? { background: `color-mix(in srgb, var(--accent) ${25 + (75 * c) / maxHeat}%, transparent)` } : undefined}
+                style={c > 0 ? { background: `color-mix(in srgb, var(--accent) ${18 + (47 * c) / maxHeat}%, var(--surface))` } : undefined}
                 title={`${minutesToHhmm(t)}–${minutesToHhmm(t + SLOT)} ${c}명`}
               >
                 {c > 0 && heat.length <= 32 ? c : ""}

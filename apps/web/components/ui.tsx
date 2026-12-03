@@ -94,11 +94,19 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
 }
 
 /** 직원 아바타: 색 + 이니셜 (색만으로 구분하지 않음) */
+/** 직원 색을 파스텔 배경 + 같은 계열의 진한 글자로 (라이트·다크 모두 읽히게) */
+export function memberTint(color: string): { background: string; color: string } {
+  return {
+    background: `color-mix(in srgb, ${color} 30%, var(--surface))`,
+    color: `color-mix(in srgb, ${color} 62%, var(--text))`,
+  };
+}
+
 export function Avatar({ name, color, size = 36 }: { name: string; color: string; size?: number }) {
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white"
-      style={{ background: color, width: size, height: size, fontSize: size * 0.4 }}
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-bold"
+      style={{ ...memberTint(color), width: size, height: size, fontSize: size * 0.4 }}
       aria-hidden
     >
       {name.slice(0, 1)}
