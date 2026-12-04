@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@/lib/hooks";
 import { dayLabel, timeLabel } from "@/lib/calendar";
 import { formatDateTime } from "@/lib/format";
 import { useStore } from "@/components/store-context";
-import { Avatar, Badge, Button, Card, EmptyState, ErrorText, Field, Input, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, NameTag, Select, Spinner } from "@/components/ui";
 import { BottomSheet, Segmented, memberLookup, type MemberLookup } from "@/components/calendar/common";
 
 const TYPE_LABEL: Record<ChangeRequest["type"], string> = { swap: "교대", leave: "휴무", correction: "기록 정정" };
@@ -109,8 +109,7 @@ function RequestCard({ request: r, member, shift }: { request: ChangeRequest; me
     <li>
       <Card>
         <div className="flex items-center gap-2">
-          <Avatar name={requester.name} color={requester.color} size={28} />
-          <span className="font-semibold">{requester.name}</span>
+          <NameTag name={requester.name} color={requester.color} />
           <Badge tone="accent">{TYPE_LABEL[r.type]}</Badge>
           <span className="ml-auto">
             <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>

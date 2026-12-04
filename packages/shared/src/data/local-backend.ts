@@ -553,7 +553,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     const report = actualReport(db, store, from, to);
     const noWage = new Set(report.members.filter((m) => m.warnings.some((w) => w.code === "missing_wage")).map((m) => m.memberId));
     if (noWage.size) {
-      const names = [...noWage].map((id) => db.users.find((u) => u.id === userIdOfMember(db, id))?.name ?? "").join(", ");
+      const names = [...noWage].map((id) => nameInStore(db, store.id, userIdOfMember(db, id))).join(", ");
       blockers.push(`시급이 없는 직원이 있어요: ${names}`);
     }
     const belowMin = report.members.filter((m) => m.warnings.some((w) => w.code === "below_min_wage"));
@@ -655,6 +655,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
 
   /** 요청자·결정자 이름이 아닌 멤버 → 사용자 id (감사 로그 subject) */
   const userIdOfMember = (db: DbState, memberId: string) => db.members.find((m) => m.id === memberId)?.userId ?? null;
+  /** 매장 안에서 보이는 이름: 매장에서 바꾼 이름 → 가입 이름 */
+  const nameInStore = (db: DbState, storeId: string, userId: string | null | undefined) => {
+    const member = db.members.find((m) => m.storeId === storeId && m.userId === userId);
+    return member?.displayName || db.users.find((u) => u.id === userId)?.name || "";
+  };
 
   /* ------------------------------ Auth ------------------------------ */
 
@@ -764,7 +769,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             member,
             user: {
               id: user.id,
-              name: user.name,
+              name: member.displayName || user.name,
               phone: canViewPhone(viewer, user.id) ? user.phone : null,
             },
             currentWage: canViewWage(viewer, user.id) ? currentWageOf(db, member.id, date) : undefined,
@@ -780,6 +785,10 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const me = membershipOf(db, target.storeId);
         assertCan(me, "member.update");
         if (target.role === "owner" && data.role) throw new ValidationError("사장님의 역할은 변경할 수 없습니다");
+        if (data.displayName !== undefined) {
+          const own = db.users.find((u) => u.id === target.userId)?.name;
+          if (data.displayName === own) data.displayName = null;
+        }
         const before = structuredClone(target);
         Object.assign(target, data);
         audit(db, {
@@ -1625,7 +1634,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
 
         db.requests.push(base);
         audit(db, { storeId, entity: "request", entityId: base.id, action: "create", subjectUserId: me.userId, after: base });
-        const who = db.users.find((u) => u.id === me.userId)?.name ?? "";
+        const who = nameInStore(db, storeId, me.userId);
         if (base.type === "swap") {
           notify(db, storeId, [userIdOfMember(db, base.targetMemberId!)], "request", `${who}님이 교대를 요청했어요`, `${md(base.date!)} 근무 · ${base.reason}`, "requests");
         } else {
@@ -1652,7 +1661,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           req.decidedAt = iso();
           req.decisionNote = "교대 상대가 거절";
         }
-        const who = db.users.find((u) => u.id === me.userId)?.name ?? "";
+        const who = nameInStore(db, req.storeId, me.userId);
         notify(db, req.storeId, [userIdOfMember(db, req.requesterMemberId)], "request", `${who}님이 교대를 ${accept ? "수락" : "거절"}했어요`, accept ? "사장님·매니저 승인을 기다려요." : "", "requests");
         if (accept) notify(db, req.storeId, approverUserIds(db, req.storeId), "request", "교대 승인 요청이 있어요", `${md(req.date!)} 근무`, "requests");
         audit(db, {
@@ -1813,7 +1822,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             memberId,
             snapshot: {
               storeName: store.name,
-              memberName: db.users.find((u) => u.id === member.userId)?.name ?? "",
+              memberName: nameInStore(db, store.id, member.userId),
               position: member.position,
               deductionType: member.deductionType,
               employeeScale: store.employeeScale,

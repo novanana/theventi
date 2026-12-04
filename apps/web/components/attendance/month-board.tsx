@@ -15,7 +15,7 @@ import {
 import { useMutation, useQuery } from "@/lib/hooks";
 import { addMonths, dayLabel, formatMinutes, monthBounds, monthLabel, timeLabel } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { Avatar, Button, Card, EmptyState, ErrorText, SectionTitle, Spinner, cx } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorText, NameTag, SectionTitle, Spinner, cx } from "@/components/ui";
 import { BottomSheet, memberLookup, type MemberLookup } from "@/components/calendar/common";
 import { AttendanceEditForm, FLAG_LABEL, StatusBadge, recordMinutes, recordTimes, recordToEdit } from "./attendance-ui";
 
@@ -174,10 +174,7 @@ export function MonthBoard() {
                       <th className="sticky left-0 z-10 w-14 bg-surface px-1 py-2 text-left text-[12px] font-normal text-muted">날짜</th>
                       {board.ids.map((id) => (
                         <th key={id} className="min-w-14 px-0.5 py-2 font-semibold">
-                          <span className="flex flex-col items-center gap-0.5">
-                            <Avatar name={member(id).name} color={member(id).color} size={22} />
-                            <span className="max-w-16 truncate text-[12px]">{member(id).name}</span>
-                          </span>
+                          <NameTag name={member(id).name} color={member(id).color} size="sm" className="max-w-16" />
                         </th>
                       ))}
                     </tr>

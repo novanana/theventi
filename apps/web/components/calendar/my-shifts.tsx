@@ -2,7 +2,7 @@
 
 import { shiftSpan, shiftWorkMinutes, type Shift } from "@theventi/shared";
 import { dayLabel, formatMinutes, timeLabel } from "@/lib/calendar";
-import { Avatar, Card, EmptyState } from "@/components/ui";
+import { Card, EmptyState, NameTag } from "@/components/ui";
 import type { MemberLookup } from "./common";
 import type { SheetTarget } from "./shift-sheet";
 
@@ -55,8 +55,7 @@ export function MyShifts({
                       const osp = shiftSpan(o);
                       return (
                         <span key={o.id} className="flex items-center gap-1 text-[13px]">
-                          <Avatar name={m.name} color={m.color} size={18} />
-                          {m.name}
+                          <NameTag name={m.name} color={m.color} size="sm" />
                           <span className="text-muted tabular-nums">
                             {timeLabel(osp.start)}–{timeLabel(osp.end)}
                           </span>

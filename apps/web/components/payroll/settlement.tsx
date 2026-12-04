@@ -7,7 +7,7 @@ import { formatWon, type Payslip } from "@theventi/shared";
 import { useMutation, useQuery } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
 import { useStore } from "@/components/store-context";
-import { Avatar, Badge, Button, Card, ErrorText, Field, Input, SectionTitle, Select, cx } from "@/components/ui";
+import { Badge, Button, Card, ErrorText, Field, Input, NameTag, SectionTitle, Select, cx } from "@/components/ui";
 import type { MemberLookup } from "@/components/calendar/common";
 
 export function payslipStatus(p: Payslip): { label: string; tone: "ok" | "warn" | "neutral" } {
@@ -107,9 +107,8 @@ export function SettlementPanel({ month, member }: { month: string; member: Memb
                 return (
                   <li key={p.id}>
                     <Link href={`/store/${store.id}/payslips/${p.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
-                      <Avatar name={p.snapshot.memberName} color={m.color} size={28} />
                       <span className="min-w-0 flex-1">
-                        <span className="block font-semibold">{p.snapshot.memberName}</span>
+                        <NameTag name={p.snapshot.memberName} color={m.color} />
                         {p.disputeNote && !p.acknowledgedAt && <span className="block truncate text-[12px] text-warn">“{p.disputeNote}”</span>}
                       </span>
                       <span className="text-right tabular-nums">

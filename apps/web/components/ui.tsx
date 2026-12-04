@@ -102,6 +102,24 @@ export function memberTint(color: string): { background: string; color: string }
   };
 }
 
+/** 직원 이름 전체를 그 직원 색의 파스텔 박스로 */
+export function NameTag({ name, color, size = "md", className }: { name: string; color: string; size?: "sm" | "md" | "lg"; className?: string }) {
+  return (
+    <span
+      className={cx(
+        "inline-block max-w-full shrink-0 truncate rounded-md align-middle font-semibold leading-snug",
+        size === "sm" && "px-1.5 py-px text-[12px]",
+        size === "md" && "px-2 py-0.5 text-[14px]",
+        size === "lg" && "px-2.5 py-1 text-[16px]",
+        className,
+      )}
+      style={memberTint(color)}
+    >
+      {name}
+    </span>
+  );
+}
+
 export function Avatar({ name, color, size = 36 }: { name: string; color: string; size?: number }) {
   return (
     <span

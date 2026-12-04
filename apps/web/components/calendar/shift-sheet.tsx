@@ -18,7 +18,7 @@ import { useMutation, useQuery } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
 import { BREAK_OPTIONS, dayLabel, formatMinutes, POSITION_SUGGESTIONS, TIME_OPTIONS, timeLabel } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { Avatar, Button, ErrorText, Field, Input, Select } from "@/components/ui";
+import { Button, ErrorText, Field, Input, NameTag, Select } from "@/components/ui";
 import { BottomSheet, WarningList, type MemberInfo, type MemberLookup } from "./common";
 
 export type SheetTarget =
@@ -60,10 +60,9 @@ function ShiftDetail({ shift, member }: { shift: Shift; member: MemberLookup }) 
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
-        <Avatar name={m.name} color={m.color} />
         <div>
-          <p className="font-semibold">{m.name}</p>
-          <p className="text-sm text-muted">{dayLabel(shift.businessDate)}</p>
+          <NameTag name={m.name} color={m.color} size="lg" />
+          <p className="mt-1 text-sm text-muted">{dayLabel(shift.businessDate)}</p>
         </div>
       </div>
       <dl className="grid grid-cols-[5rem_1fr] gap-y-2 text-[15px]">

@@ -73,6 +73,8 @@ export const storeMemberSchema = z.object({
   status: z.enum(["active", "inactive"]),
   joinedAt: z.string(),
   fixedSchedule: fixedScheduleSchema.nullable().optional(),
+  /** 이 매장에서 보이는 이름 (사장님·매니저가 바꿈). 없으면 가입 이름 */
+  displayName: z.string().nullable().optional(),
 });
 export type StoreMember = z.infer<typeof storeMemberSchema>;
 
@@ -305,6 +307,14 @@ export const setWageInputSchema = z.object({
 export type SetWageInput = z.input<typeof setWageInputSchema>;
 
 export const updateMemberInputSchema = z.object({
+  /** 빈 문자열이나 null이면 가입 이름으로 되돌림 */
+  displayName: z
+    .string()
+    .trim()
+    .max(20, "이름은 20자까지 쓸 수 있어요")
+    .nullable()
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v || null)),
   role: z.enum(["manager", "staff", "parttime"]).optional(),
   position: z.string().trim().max(20).nullable().optional(),
   deductionType: z.enum(["none", "withholding33"]).optional(),

@@ -15,7 +15,7 @@ import {
 import { useMutation, useQuery } from "@/lib/hooks";
 import { formatDate, formatDateTime, formatPhone } from "@/lib/format";
 import { useStore } from "@/components/store-context";
-import { Avatar, Badge, Button, Card, EmptyState, ErrorText, Field, Input, SectionTitle, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, NameTag, SectionTitle, Select, Spinner } from "@/components/ui";
 import { FixedSchedulePanel, fixedSummary } from "@/components/calendar/fixed-schedule";
 
 /* ------------------------------- 초대 ------------------------------- */
@@ -171,6 +171,7 @@ function MemberDetail({ view, isSelf }: { view: MemberView; isSelf: boolean }) {
   const update = useMutation((r, input: UpdateMemberInput) => r.updateMember(view.member.id, input));
   const deactivate = useMutation((r) => r.deactivateMember(view.member.id));
   const [position, setPosition] = useState(view.member.position ?? "");
+  const [name, setName] = useState(view.user.name);
   const editable = can("member.update");
   const isOwner = view.member.role === "owner";
 
@@ -178,6 +179,21 @@ function MemberDetail({ view, isSelf }: { view: MemberView; isSelf: boolean }) {
     <div className="space-y-4 border-t border-border px-4 py-4">
       {editable && (
         <div className="grid grid-cols-2 gap-2">
+          <div className="col-span-2">
+          <Field label="이름" hint="이 매장에서만 바뀌어요. 비우면 가입할 때 쓴 이름으로 돌아가요.">
+            <Input
+              value={name}
+              maxLength={20}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={async () => {
+                if (name.trim() === view.user.name) return;
+                await update.run({ displayName: name.trim() || null });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              placeholder="이름"
+            />
+          </Field>
+          </div>
           {!isOwner && (
             <Field label="역할">
               <Select value={view.member.role} onChange={(e) => update.run({ role: e.target.value as Exclude<Role, "owner"> })}>
@@ -265,10 +281,9 @@ export default function MembersPage() {
                   disabled={!expandable}
                   aria-expanded={expandable ? open : undefined}
                 >
-                  <Avatar name={v.user.name} color={v.member.color} />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="font-semibold">{v.user.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <NameTag name={v.user.name} color={v.member.color} size="lg" />
                       {isSelf && <span className="text-xs text-muted">(나)</span>}
                       <Badge tone={v.member.role === "owner" ? "accent" : "neutral"}>{ROLE_LABEL[v.member.role]}</Badge>
                       {v.member.position && <Badge>{v.member.position}</Badge>}
@@ -287,7 +302,7 @@ export default function MembersPage() {
                     </span>
                   )}
                 </button>
-                {open && <MemberDetail view={v} isSelf={isSelf} />}
+                {open && <MemberDetail key={v.user.name} view={v} isSelf={isSelf} />}
               </div>
             );
           })}

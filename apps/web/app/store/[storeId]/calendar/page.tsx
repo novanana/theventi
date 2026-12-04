@@ -56,6 +56,8 @@ export default function CalendarPage() {
 
   const member = useMemo(() => memberLookup(members.data), [members.data]);
   const activeMembers: MemberInfo[] = (members.data ?? []).map((m) => member(m.member.id));
+  // 일간 달력의 빈 줄(눌러서 근무 추가)은 근무하는 사람만. 사장님은 그날 근무가 있을 때만 보인다
+  const staffMembers: MemberInfo[] = (members.data ?? []).filter((m) => m.member.role !== "owner").map((m) => member(m.member.id));
   const statusOf = (w: string): WeekStatus | undefined => statuses.data?.find((s) => s.weekStartDate === w);
   const draftWeeks = new Set((statuses.data ?? []).filter((s) => s.status === "draft").map((s) => s.weekStartDate));
 
@@ -136,7 +138,7 @@ export default function CalendarPage() {
         <DayTimeline
           date={date}
           shifts={all}
-          members={activeMembers}
+          members={staffMembers}
           member={member}
           myMemberId={me.id}
           draft={draftWeeks.has(weekStart)}

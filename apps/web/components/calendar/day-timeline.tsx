@@ -3,7 +3,7 @@
 import { businessSpan, headcountBySlot, minutesToHhmm, shiftSpan, type Shift } from "@theventi/shared";
 import { formatMinutes, timeLabel } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { Avatar, cx, memberTint } from "@/components/ui";
+import { NameTag, cx, memberTint } from "@/components/ui";
 import type { MemberInfo, MemberLookup } from "./common";
 import type { SheetTarget } from "./shift-sheet";
 
@@ -106,9 +106,8 @@ export function DayTimeline({
             key={m.id}
             className={cx("grid grid-cols-[5.75rem_1fr] border-b border-border/70", m.id === myMemberId && "bg-accent-soft/40")}
           >
-            <div className="flex min-w-0 items-center gap-1.5 px-2 py-2 text-[13px] font-medium">
-              <Avatar name={m.name} color={m.color} size={22} />
-              <span className="truncate">{m.name}</span>
+            <div className="flex min-w-0 items-center px-1.5 py-2">
+              <NameTag name={m.name} color={m.color} size="sm" />
             </div>
             <div
               className={cx("relative h-12", editable && "cursor-copy")}

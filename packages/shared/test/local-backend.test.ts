@@ -206,4 +206,19 @@ describe("local backend", () => {
     await ownerWithStore();
     expect(calls).toBeGreaterThanOrEqual(2);
   });
+
+  it("owner renames a member per store; empty resets to signup name", async () => {
+    const { store } = await ownerWithStore();
+    const inv = await b.repo.createInvite(store.id, "parttime");
+    const { member } = await joinAs("홍길동", "010-5000-0000", inv.code);
+    await expect(b.repo.updateMember(member.id, { displayName: "길동" })).rejects.toBeInstanceOf(PermissionError);
+    await b.auth.signOut();
+    await b.auth.signIn({ name: "사장", phone: "010-1111-1111" });
+    const updated = await b.repo.updateMember(member.id, { displayName: "  길동이 " });
+    expect(updated.displayName).toBe("길동이");
+    expect((await b.repo.listMembers(store.id)).find((m) => m.member.id === member.id)?.user.name).toBe("길동이");
+    await b.repo.updateMember(member.id, { displayName: "" });
+    expect((await b.repo.listMembers(store.id)).find((m) => m.member.id === member.id)?.user.name).toBe("홍길동");
+    await expect(b.repo.updateMember(member.id, { displayName: "가".repeat(21) })).rejects.toBeInstanceOf(ValidationError);
+  });
 });

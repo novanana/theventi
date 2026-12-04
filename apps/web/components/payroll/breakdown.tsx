@@ -3,7 +3,7 @@
 import { SEGMENT_LABEL, type MemberPayroll } from "@theventi/payroll-engine";
 import { formatWon } from "@theventi/shared";
 import { formatMinutes, shortDate } from "@/lib/calendar";
-import { Avatar } from "@/components/ui";
+import { NameTag } from "@/components/ui";
 import type { MemberLookup } from "@/components/calendar/common";
 
 /** 직원 1명의 계산 근거 (PAY-03): 구간별 시간 × 시급 × 배율 */
@@ -30,8 +30,7 @@ export function MemberBreakdown({
         </summary>
       ) : (
         <summary className="flex cursor-pointer list-none items-center gap-2">
-        <Avatar name={m.name} color={m.color} size={24} />
-        <span className="font-medium">{m.name}</span>
+        <NameTag name={m.name} color={m.color} />
         <span className="text-xs text-muted">{formatMinutes(result.totals.workMinutes)}</span>
         <span className="ml-auto font-semibold tabular-nums">{formatWon(result.totals.gross)}</span>
       </summary>

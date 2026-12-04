@@ -30,6 +30,7 @@ const FIELD_LABEL: Record<string, string> = {
   visibility: "공개 범위",
   role: "역할",
   position: "포지션",
+  displayName: "이름",
   deductionType: "공제 방식",
   status: "상태",
 };

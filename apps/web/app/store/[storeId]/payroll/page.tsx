@@ -7,7 +7,7 @@ import { formatWon, todayInTz, type ActualPayroll, type PlannedPayroll } from "@
 import { useQuery } from "@/lib/hooks";
 import { addMonths, formatMinutes, monthBounds, monthLabel, shortDate } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
-import { Avatar, Button, Card, EmptyState, SectionTitle, Spinner, cx } from "@/components/ui";
+import { Button, Card, EmptyState, NameTag, SectionTitle, Spinner, cx } from "@/components/ui";
 import { memberLookup } from "@/components/calendar/common";
 import { MemberBreakdown } from "@/components/payroll/breakdown";
 import { MyPayslips, SettlementPanel, UnreadPayslipBanner } from "@/components/payroll/settlement";
@@ -161,8 +161,7 @@ function StoreView({
                 return (
                   <Card key={id} className="p-3">
                     <div className="flex items-center gap-2">
-                      <Avatar name={m.name} color={m.color} size={28} />
-                      <span className="font-semibold">{m.name}</span>
+                      <NameTag name={m.name} color={m.color} />
                       <span className="ml-auto text-right tabular-nums">
                         <span className="block font-bold">{formatWon(am?.totals.gross ?? 0)}</span>
                         <span className="block text-xs text-muted">예정 {formatWon(pm?.totals.gross ?? 0)}</span>
