@@ -93,10 +93,18 @@ export default function CalendarPage() {
             { value: "month", label: "월" },
           ]}
         />
-        {editable && view !== "mine" && (
-          <Button size="sm" onClick={() => setSheet({ kind: "create", defaults: { businessDate: date } })}>
-            + 근무
-          </Button>
+        {view !== "mine" && (
+          <div className="flex items-center gap-2">
+            {/* 오늘로 돌아가기: 자리를 고정해 날짜 줄이 흔들리지 않게 */}
+            <Button size="sm" variant="secondary" onClick={() => setDate(today)} disabled={date === today} aria-label="오늘로 이동">
+              오늘
+            </Button>
+            {editable && (
+              <Button size="sm" onClick={() => setSheet({ kind: "create", defaults: { businessDate: date } })}>
+                + 근무
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -109,11 +117,6 @@ export default function CalendarPage() {
           <Button size="sm" variant="ghost" onClick={() => move(1)} aria-label="다음">
             ›
           </Button>
-          {date !== today && (
-            <Button size="sm" variant="secondary" onClick={() => setDate(today)}>
-              오늘
-            </Button>
-          )}
         </div>
       )}
 
