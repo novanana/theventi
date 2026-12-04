@@ -5,6 +5,7 @@ const kst = (local: string) => Date.parse(`${local}:00+09:00`);
 
 describe("고정 스케줄", () => {
   let b: ReturnType<typeof createLocalBackend>;
+  let storage: ReturnType<typeof createMemoryStorage>;
   let now: number;
   let storeId: string;
   let staffId: string;
@@ -19,7 +20,8 @@ describe("고정 스케줄", () => {
 
   beforeEach(async () => {
     now = kst("2026-12-02T12:00"); // 수요일
-    b = createLocalBackend(createMemoryStorage(), { now: () => new Date(now) });
+    storage = createMemoryStorage();
+    b = createLocalBackend(storage, { now: () => new Date(now) });
     await b.auth.signIn({ name: "사장", phone: OWNER });
     storeId = (await b.repo.createStore({ name: "a", businessHours: { open: "08:00", close: "22:00" }, employeeScale: "5plus", payCycle: "monthly", weekStart: 1 })).id;
     const inv = await b.repo.createInvite(storeId, "staff");
@@ -116,5 +118,18 @@ describe("고정 스케줄", () => {
     expect((await b.repo.listMembers(storeId)).some((m) => m.member.id === staffId)).toBe(false);
     const all = await b.repo.listMembers(storeId, { includeInactive: true });
     expect(all.at(-1)).toMatchObject({ member: { id: staffId, status: "inactive" } });
+  });
+
+  it("예전에 내보낸 멤버(정리 전 데이터)도 내보낸 시각 이후 근무가 달력에서 빠진다", async () => {
+    await b.repo.setFixedSchedule(staffId, { from: "2026-11-30", slots: MWF });
+    // 예전 방식: 상태만 inactive로 바꾸고 근무는 남아 있던 데이터
+    const key = "theventi:db:v1";
+    const db = JSON.parse(storage.getItem(key)!);
+    const m = db.members.find((x: { id: string }) => x.id === staffId);
+    m.status = "inactive";
+    db.auditLogs.push({ id: "old", actorId: null, subjectUserId: m.userId, before: null, after: null, reason: "퇴사/내보내기", createdAt: new Date(now).toISOString(), storeId, entity: "member", entityId: staffId, action: "update" });
+    storage.setItem(key, JSON.stringify(db));
+    const left = await b.repo.listShifts(storeId, "2026-11-30", "2026-12-31");
+    expect(left.map((s) => s.businessDate)).toEqual(["2026-11-30", "2026-12-02"]);
   });
 });

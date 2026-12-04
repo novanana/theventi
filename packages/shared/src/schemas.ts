@@ -75,6 +75,8 @@ export const storeMemberSchema = z.object({
   fixedSchedule: fixedScheduleSchema.nullable().optional(),
   /** 이 매장에서 보이는 이름 (사장님·매니저가 바꿈). 없으면 가입 이름 */
   displayName: z.string().nullable().optional(),
+  /** 내보낸 시각 (ISO). 이 시각 이후 근무는 달력에서 뺀다 */
+  leftAt: z.string().nullable().optional(),
 });
 export type StoreMember = z.infer<typeof storeMemberSchema>;
 

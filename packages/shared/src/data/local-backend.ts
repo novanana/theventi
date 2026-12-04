@@ -156,6 +156,30 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
     listeners.forEach((l) => l());
   };
 
+  /**
+   * 내보낸 멤버 정리: leftAt 이후 시작하는 근무(기록 안 붙은 것)를 지우고, 고정 스케줄을 멈추고,
+   * 처리 안 된 요청을 취소한다. 지운 근무를 돌려준다.
+   */
+  const removeAfterLeave = (db: DbState, target: StoreMember, leftAt: string, actorId: string | null) => {
+    const store = db.stores.find((x) => x.id === target.storeId);
+    const leftLocal = isoToLocal(leftAt, store?.timezone ?? DEFAULT_TIMEZONE);
+    target.fixedSchedule = null;
+    const linked = new Set(db.attendance.map((r) => r.shiftId));
+    const removed = db.shifts.filter((x) => x.memberId === target.id && x.startAt > leftLocal && !linked.has(x.id));
+    const removedIds = new Set(removed.map((x) => x.id));
+    db.shifts = db.shifts.filter((x) => !removedIds.has(x.id));
+    const cancelled: Array<{ before: ChangeRequest; after: ChangeRequest }> = [];
+    for (const r of db.requests) {
+      if (r.storeId !== target.storeId || (r.status !== "pending" && r.status !== "accepted")) continue;
+      if (r.requesterMemberId === target.id || r.targetMemberId === target.id || (r.shiftId && removedIds.has(r.shiftId))) {
+        const before = structuredClone(r);
+        Object.assign(r, { status: "cancelled", decidedBy: actorId, decidedAt: leftAt, decisionNote: "퇴사로 취소" });
+        cancelled.push({ before, after: r });
+      }
+    }
+    return { removed, cancelled };
+  };
+
   const load = (): DbState => {
     const raw = storage.getItem(DB_KEY);
     if (!raw) return emptyDb();
@@ -182,8 +206,19 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       db.payslips ??= [];
       db.adjustments ??= [];
       db.notifications ??= [];
+      // 예전에 내보낸 멤버(leftAt 없음): 변경 이력의 내보낸 시각 이후 근무를 정리
+      let migrated = false;
+      for (const m of db.members) {
+        if (m.status !== "inactive" || m.leftAt) continue;
+        const log = db.auditLogs
+          .filter((l) => l.entity === "member" && l.entityId === m.id && l.reason === "퇴사/내보내기")
+          .sort((x, y) => y.createdAt.localeCompare(x.createdAt))[0];
+        m.leftAt = log?.createdAt ?? now().toISOString();
+        removeAfterLeave(db, m, m.leftAt, log?.actorId ?? null);
+        migrated = true;
+      }
       // 고정 스케줄 → 주별 근무 자동 채움 (변경분만 저장, 알림은 보내지 않음: 읽기마다 같은 결과)
-      if (materializeFixed(db)) storage.setItem(DB_KEY, JSON.stringify(db));
+      if (materializeFixed(db) || migrated) storage.setItem(DB_KEY, JSON.stringify(db));
       return db;
     } catch {
       return emptyDb();
@@ -864,8 +899,9 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (target.role === "owner") throw new ValidationError("사장님 계정은 내보낼 수 없습니다");
         const before = structuredClone(target);
         target.status = "inactive";
-        // 고정 스케줄은 멈추고 (다시 초대돼도 자동으로 살아나지 않게)
-        target.fixedSchedule = null;
+        target.leftAt = iso();
+        // 내보낸 시점 이후 근무는 달력에서 빼고, 고정 스케줄을 멈추고, 처리 안 된 요청은 취소
+        const { removed, cancelled } = removeAfterLeave(db, target, target.leftAt, me.userId);
         audit(db, {
           storeId: target.storeId,
           entity: "member",
@@ -876,26 +912,11 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           after: target,
           reason: "퇴사/내보내기",
         });
-
-        // 내보낸 시점 이후 근무는 달력에서 뺀다. 이미 시작했거나 근무 기록이 붙은 근무는 남긴다
-        const store = storeById(db, target.storeId);
-        const nowLocal = isoToLocal(iso(), store.timezone);
-        const linked = new Set(db.attendance.map((r) => r.shiftId));
-        const removed = db.shifts.filter((x) => x.memberId === target.id && x.startAt > nowLocal && !linked.has(x.id));
-        const removedIds = new Set(removed.map((x) => x.id));
-        db.shifts = db.shifts.filter((x) => !removedIds.has(x.id));
         for (const x of removed) {
           audit(db, { storeId: x.storeId, entity: "shift", entityId: x.id, action: "delete", subjectUserId: target.userId, before: x, reason: "퇴사" });
         }
-
-        // 처리 안 된 요청(본인이 낸 것, 본인에게 온 교대, 지운 근무에 걸린 것)은 취소
-        for (const r of db.requests) {
-          if (r.storeId !== target.storeId || (r.status !== "pending" && r.status !== "accepted")) continue;
-          if (r.requesterMemberId === target.id || r.targetMemberId === target.id || (r.shiftId && removedIds.has(r.shiftId))) {
-            const beforeReq = structuredClone(r);
-            Object.assign(r, { status: "cancelled", decidedBy: me.userId, decidedAt: iso(), decisionNote: "퇴사로 취소" });
-            audit(db, { storeId: r.storeId, entity: "request", entityId: r.id, action: "update", subjectUserId: userIdOfMember(db, r.requesterMemberId), before: beforeReq, after: r, reason: "퇴사" });
-          }
+        for (const c of cancelled) {
+          audit(db, { storeId: c.after.storeId, entity: "request", entityId: c.after.id, action: "update", subjectUserId: userIdOfMember(db, c.after.requesterMemberId), before: c.before, after: c.after, reason: "퇴사" });
         }
       });
     },
@@ -971,6 +992,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         let member: StoreMember;
         if (existing) {
           existing.status = "active";
+          existing.leftAt = null;
           existing.role = invite.role;
           member = existing;
         } else {
