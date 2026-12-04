@@ -131,7 +131,8 @@ export interface Repository {
   createStore(input: CreateStoreInput): Promise<Store>;
   updateStore(storeId: string, input: UpdateStoreInput): Promise<Store>;
 
-  listMembers(storeId: string): Promise<MemberView[]>;
+  /** 기본은 재직 중인 멤버만. includeInactive면 내보낸 멤버도 (지난 근무에 이름·색을 보여 주려고) */
+  listMembers(storeId: string, opts?: { includeInactive?: boolean }): Promise<MemberView[]>;
   updateMember(memberId: string, input: UpdateMemberInput): Promise<StoreMember>;
   /**
    * 고정 스케줄 설정 (null = 해제). 오늘 이후 자동 생성된 근무는 새 고정 스케줄로 다시 채운다.

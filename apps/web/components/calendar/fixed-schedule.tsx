@@ -59,6 +59,12 @@ export function FixedSchedulePanel({ view }: { view: MemberView }) {
         <p className="text-sm font-semibold">고정 스케줄</p>
         <p className="text-sm">{fixedSummary(current, store.weekStart) ?? <span className="text-muted">없음 — 매주 달력에서 직접 짜요.</span>}</p>
         {current && (
+          <p className="text-[13px]">
+            <span className="text-muted">적용 시작일</span> <b className="tabular-nums">{current.from.replaceAll("-", ".")}</b>
+            <span className="text-muted">부터</span>
+          </p>
+        )}
+        {current && (
           <ul className="space-y-0.5 text-[13px] text-muted tabular-nums">
             {weekdays
               .map((d) => current.slots.find((s) => s.weekday === d))
@@ -89,6 +95,17 @@ export function FixedSchedulePanel({ view }: { view: MemberView }) {
   return (
     <div className="space-y-3 rounded-xl bg-surface-2 p-3">
       <p className="text-sm font-semibold">고정 스케줄</p>
+      <Field
+        label="적용 시작일"
+        hint={
+          <>
+            이날이 속한 주부터 매주 근무가 자동으로 채워지고 게시돼요. 이미 시작한 근무와 직접 고친 근무는 그대로 둬요.
+            {current && ` 지금 스케줄은 ${current.from.replaceAll("-", ".")}부터 적용 중이에요.`}
+          </>
+        }
+      >
+        <Input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+      </Field>
       <p className="grid grid-cols-[2rem_1fr_1fr_3.6rem] gap-1.5 text-[12px] text-muted">
         <span />
         <span>시작</span>
@@ -156,10 +173,11 @@ export function FixedSchedulePanel({ view }: { view: MemberView }) {
           모든 요일 {DOW[firstOn]}요일과 같은 시간으로
         </Button>
       )}
-      <Field label="적용 시작일" hint="이날이 속한 주부터 매주 근무가 자동으로 채워지고 게시돼요. 이미 시작한 근무와 직접 고친 근무는 그대로 둬요.">
-        <Input type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
-      </Field>
-      {input.slots.length > 0 && <p className="text-sm text-muted">{fixedSummary(input, store.weekStart)}</p>}
+      {input.slots.length > 0 && (
+        <p className="text-sm text-muted">
+          {from.replaceAll("-", ".")}부터 · {fixedSummary(input, store.weekStart)}
+        </p>
+      )}
       <ErrorText>{(input.slots.length > 0 && !parsed.success && parsed.error.issues[0]?.message) || save.error}</ErrorText>
       <div className="flex flex-wrap gap-2">
         <Button

@@ -55,7 +55,7 @@ export function MonthBoard() {
   const records = useQuery((r) => r.listAttendance(store.id, first, last), [store.id, first, last]);
   const shifts = useQuery((r) => r.listShifts(store.id, first, last), [store.id, first, last]);
   const weeks = useQuery((r) => r.listWeekStatuses(store.id, storeWeekStart(store, first), last), [store.id, first, last]);
-  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id, { includeInactive: true }), [store.id]);
   const settlement = useQuery((r) => r.getSettlement(store.id, first.slice(0, 7)), [store.id, first]);
   const locked = !!settlement.data?.period;
   const member = useMemo(() => memberLookup(members.data), [members.data]);

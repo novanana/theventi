@@ -49,15 +49,15 @@ export default function CalendarPage() {
     }
   }, [view, date, today, weekStart, store]);
 
-  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id, { includeInactive: true }), [store.id]);
   const shifts = useQuery((r) => r.listShifts(store.id, range.shiftsFrom, range.shiftsTo), [store.id, range.shiftsFrom, range.shiftsTo]);
   const payroll = useQuery((r) => r.getPlannedPayroll(store.id, range.payFrom, range.payTo), [store.id, range.payFrom, range.payTo]);
   const statuses = useQuery((r) => r.listWeekStatuses(store.id, range.shiftsFrom, range.shiftsTo), [store.id, range.shiftsFrom, range.shiftsTo]);
 
   const member = useMemo(() => memberLookup(members.data), [members.data]);
-  const activeMembers: MemberInfo[] = (members.data ?? []).map((m) => member(m.member.id));
-  // 일간 달력의 빈 줄(눌러서 근무 추가)은 근무하는 사람만. 사장님은 그날 근무가 있을 때만 보인다
-  const staffMembers: MemberInfo[] = (members.data ?? []).filter((m) => m.member.role !== "owner").map((m) => member(m.member.id));
+  // 내보낸 멤버도 받아서 지난 근무에 원래 이름·색을 보여 주고, 근무 추가 목록은 재직자만
+  const current = (members.data ?? []).filter((m) => m.member.status === "active");
+  const activeMembers: MemberInfo[] = current.map((m) => member(m.member.id));
   const statusOf = (w: string): WeekStatus | undefined => statuses.data?.find((s) => s.weekStartDate === w);
   const draftWeeks = new Set((statuses.data ?? []).filter((s) => s.status === "draft").map((s) => s.weekStartDate));
 
@@ -138,7 +138,6 @@ export default function CalendarPage() {
         <DayTimeline
           date={date}
           shifts={all}
-          members={staffMembers}
           member={member}
           myMemberId={me.id}
           draft={draftWeeks.has(weekStart)}
@@ -174,7 +173,7 @@ export default function CalendarPage() {
 
       {editable && view !== "mine" && (
         <p className="px-1 text-[12px] text-muted">
-          빈 칸을 누르면 그 시간에 근무를 추가해요. 점선 테두리는 아직 게시하지 않은 초안이에요.
+          달력에는 그날 근무가 있는 사람만 보여요. 근무는 &lsquo;+ 근무&rsquo;로 추가하고, 빈 칸을 누르면 그 시간에 바로 추가할 수 있어요. 점선 테두리는 아직 게시하지 않은 초안이에요.
         </p>
       )}
 

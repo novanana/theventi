@@ -24,7 +24,7 @@ export default function PayrollPage() {
 
   const planned = useQuery((r) => r.getPlannedPayroll(store.id, first, last), [store.id, first, last]);
   const actual = useQuery((r) => r.getActualPayroll(store.id, first, last), [store.id, first, last]);
-  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id, { includeInactive: true }), [store.id]);
   const member = useMemo(() => memberLookup(members.data), [members.data]);
 
   const loading = planned.loading || actual.loading;

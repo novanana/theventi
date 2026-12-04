@@ -235,7 +235,12 @@ function MemberDetail({ view, isSelf }: { view: MemberView; isSelf: boolean }) {
             variant="danger"
             disabled={deactivate.pending}
             onClick={() => {
-              if (confirm(`${view.user.name}님을 매장에서 내보낼까요? 기록은 보존됩니다.`)) deactivate.run();
+              if (
+                confirm(
+                  `${view.user.name}님을 매장에서 내보낼까요?\n\n지금 이후 잡혀 있는 근무와 고정 스케줄은 달력에서 빠지고, 처리 안 된 요청은 취소돼요. 지난 근무와 근무 기록, 급여 기록은 그대로 남아요.`,
+                )
+              )
+                deactivate.run();
             }}
           >
             매장에서 내보내기

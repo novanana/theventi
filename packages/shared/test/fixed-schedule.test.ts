@@ -96,4 +96,25 @@ describe("고정 스케줄", () => {
     // 주 10.5h → 15h 미만이라 주휴 없음
     expect(pay.storeTotals?.weeklyHolidayPay).toBe(0);
   });
+
+  it("내보내면 그 시점 이후 근무는 달력에서 빠지고, 지난 근무·진행 중 근무는 남는다", async () => {
+    await b.repo.setFixedSchedule(staffId, { from: "2026-11-30", slots: MWF });
+    // 수요일 12:00 — 수요일 09:00 근무는 진행 중
+    const leave = await b.repo.listShifts(storeId, "2026-12-11", "2026-12-11");
+    await as(STAFF);
+    await b.repo.createRequest(storeId, { type: "leave", date: leave[0].businessDate, reason: "개인 사정" });
+    await as(OWNER);
+    await b.repo.deactivateMember(staffId);
+    const left = await b.repo.listShifts(storeId, "2026-11-30", "2026-12-31");
+    expect(left.map((s) => s.businessDate)).toEqual(["2026-11-30", "2026-12-02"]);
+    // 다음 주가 돼도 다시 생기지 않는다
+    now = kst("2026-12-15T09:00");
+    expect(await b.repo.listShifts(storeId, "2026-12-14", "2026-12-31")).toHaveLength(0);
+    const reqs = await b.repo.listRequests(storeId);
+    expect(reqs[0]).toMatchObject({ status: "cancelled", decisionNote: "퇴사로 취소" });
+    // 기본 목록엔 없고, includeInactive면 이름·색과 함께 나온다
+    expect((await b.repo.listMembers(storeId)).some((m) => m.member.id === staffId)).toBe(false);
+    const all = await b.repo.listMembers(storeId, { includeInactive: true });
+    expect(all.at(-1)).toMatchObject({ member: { id: staffId, status: "inactive" } });
+  });
 });

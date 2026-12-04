@@ -29,7 +29,7 @@ export default function RequestsPage() {
   const [sheet, setSheet] = useState<"leave" | "swap" | null>(null);
 
   const requests = useQuery((r) => r.listRequests(store.id), [store.id]);
-  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id, { includeInactive: true }), [store.id]);
   const shifts = useQuery((r) => r.listShifts(store.id, addDays(today, -60), addDays(today, 60)), [store.id, today]);
   const member = useMemo(() => memberLookup(members.data), [members.data]);
 

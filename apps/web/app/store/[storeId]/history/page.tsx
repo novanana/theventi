@@ -190,7 +190,7 @@ function describe(log: AuditLog, nameOf: (id: string | null) => string): { title
 export default function HistoryPage() {
   const { store, can } = useStore();
   const logs = useQuery((r) => r.listAuditLogs(store.id), [store.id]);
-  const members = useQuery((r) => r.listMembers(store.id), [store.id]);
+  const members = useQuery((r) => r.listMembers(store.id, { includeInactive: true }), [store.id]);
 
   const names = new Map<string, { name: string; role: Role }>(
     (members.data ?? []).map((m) => [m.user.id, { name: m.user.name, role: m.member.role }]),

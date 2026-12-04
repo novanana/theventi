@@ -4,7 +4,7 @@ import { businessSpan, headcountBySlot, minutesToHhmm, shiftSpan, type Shift } f
 import { formatMinutes, timeLabel } from "@/lib/calendar";
 import { useStore } from "@/components/store-context";
 import { NameTag, cx, memberTint } from "@/components/ui";
-import type { MemberInfo, MemberLookup } from "./common";
+import type { MemberLookup } from "./common";
 import type { SheetTarget } from "./shift-sheet";
 
 const SLOT = 30;
@@ -13,7 +13,6 @@ const SLOT = 30;
 export function DayTimeline({
   date,
   shifts,
-  members,
   member,
   myMemberId,
   draft,
@@ -21,7 +20,6 @@ export function DayTimeline({
 }: {
   date: string;
   shifts: Shift[];
-  members: MemberInfo[];
   member: MemberLookup;
   myMemberId: string;
   draft: boolean;
@@ -53,10 +51,8 @@ export function DayTimeline({
     firstStart.set(s.memberId, Math.min(firstStart.get(s.memberId) ?? Infinity, st));
   }
   const working = [...firstStart.keys()].sort((a, b) => firstStart.get(a)! - firstStart.get(b)!);
-  const rows = [
-    ...working.map((id) => member(id)),
-    ...(editable ? members.filter((m) => !firstStart.has(m.id)) : []),
-  ];
+  // 그날 근무가 있는 사람만 (근무가 없는 멤버는 줄을 만들지 않는다. 추가는 '+ 근무'로)
+  const rows = working.map((id) => member(id));
 
   const heat = headcountBySlot(shifts, date, axisStart, axisEnd, SLOT);
   const maxHeat = Math.max(1, ...heat);

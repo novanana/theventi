@@ -754,7 +754,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       });
     },
 
-    async listMembers(storeId) {
+    async listMembers(storeId, opts) {
       const db = load();
       const me = membershipOf(db, storeId);
       const store = storeById(db, storeId);
@@ -762,7 +762,7 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
       const date = today(store);
       const roleOrder = { owner: 0, manager: 1, staff: 2, parttime: 3 } as const;
       return db.members
-        .filter((m) => m.storeId === storeId && m.status === "active")
+        .filter((m) => m.storeId === storeId && (m.status === "active" || opts?.includeInactive))
         .map((member): MemberView => {
           const user = db.users.find((u) => u.id === member.userId)!;
           return {
@@ -775,7 +775,12 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
             currentWage: canViewWage(viewer, user.id) ? currentWageOf(db, member.id, date) : undefined,
           };
         })
-        .sort((a, b) => roleOrder[a.member.role] - roleOrder[b.member.role] || a.member.joinedAt.localeCompare(b.member.joinedAt));
+        .sort(
+          (a, b) =>
+            Number(a.member.status !== "active") - Number(b.member.status !== "active") ||
+            roleOrder[a.member.role] - roleOrder[b.member.role] ||
+            a.member.joinedAt.localeCompare(b.member.joinedAt),
+        );
     },
 
     async updateMember(memberId, input) {
@@ -859,6 +864,8 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         if (target.role === "owner") throw new ValidationError("사장님 계정은 내보낼 수 없습니다");
         const before = structuredClone(target);
         target.status = "inactive";
+        // 고정 스케줄은 멈추고 (다시 초대돼도 자동으로 살아나지 않게)
+        target.fixedSchedule = null;
         audit(db, {
           storeId: target.storeId,
           entity: "member",
@@ -869,6 +876,27 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
           after: target,
           reason: "퇴사/내보내기",
         });
+
+        // 내보낸 시점 이후 근무는 달력에서 뺀다. 이미 시작했거나 근무 기록이 붙은 근무는 남긴다
+        const store = storeById(db, target.storeId);
+        const nowLocal = isoToLocal(iso(), store.timezone);
+        const linked = new Set(db.attendance.map((r) => r.shiftId));
+        const removed = db.shifts.filter((x) => x.memberId === target.id && x.startAt > nowLocal && !linked.has(x.id));
+        const removedIds = new Set(removed.map((x) => x.id));
+        db.shifts = db.shifts.filter((x) => !removedIds.has(x.id));
+        for (const x of removed) {
+          audit(db, { storeId: x.storeId, entity: "shift", entityId: x.id, action: "delete", subjectUserId: target.userId, before: x, reason: "퇴사" });
+        }
+
+        // 처리 안 된 요청(본인이 낸 것, 본인에게 온 교대, 지운 근무에 걸린 것)은 취소
+        for (const r of db.requests) {
+          if (r.storeId !== target.storeId || (r.status !== "pending" && r.status !== "accepted")) continue;
+          if (r.requesterMemberId === target.id || r.targetMemberId === target.id || (r.shiftId && removedIds.has(r.shiftId))) {
+            const beforeReq = structuredClone(r);
+            Object.assign(r, { status: "cancelled", decidedBy: me.userId, decidedAt: iso(), decisionNote: "퇴사로 취소" });
+            audit(db, { storeId: r.storeId, entity: "request", entityId: r.id, action: "update", subjectUserId: userIdOfMember(db, r.requesterMemberId), before: beforeReq, after: r, reason: "퇴사" });
+          }
+        }
       });
     },
 
