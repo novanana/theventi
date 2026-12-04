@@ -15,6 +15,7 @@ import {
 import { dayLabel, shortDate, timeLabel } from "@/lib/calendar";
 import { useQuery } from "@/lib/hooks";
 import { formatDateTime } from "@/lib/format";
+import { hoursSummary } from "@/components/business-hours";
 import { fixedSummary } from "@/components/calendar/fixed-schedule";
 import { useStore } from "@/components/store-context";
 import { Card, EmptyState, Spinner } from "@/components/ui";
@@ -24,6 +25,7 @@ type Obj = Record<string, unknown>;
 const FIELD_LABEL: Record<string, string> = {
   name: "매장 이름",
   businessHours: "영업시간",
+  hoursPlans: "요일별 영업시간",
   employeeScale: "근로자 수",
   payCycle: "급여 주기",
   weekStart: "주 시작 요일",
@@ -52,6 +54,12 @@ function show(v: unknown): string {
   if (v === null || v === undefined || v === "") return "없음";
   if (typeof v === "string") return VALUE_LABEL[v] ?? v;
   if (typeof v === "boolean") return v ? "켬" : "끔";
+  if (Array.isArray(v)) {
+    if (v.length === 0) return "없음";
+    const plans = v as Array<{ from?: string; days?: Array<{ open: string; close: string } | null> }>;
+    if (plans.every((p) => p.from && p.days)) return plans.map((p) => `${p.from!.replaceAll("-", ".")}부터 ${hoursSummary(p.days!, 1)}`).join(" / ");
+    return v.map(show).join(", ");
+  }
   if (typeof v === "object") {
     const o = v as Obj;
     if ("open" in o && "close" in o) return `${o.open}~${o.close}`;

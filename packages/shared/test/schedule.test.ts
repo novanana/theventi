@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   PermissionError,
   ValidationError,
+  businessHoursOn,
+  businessSpan,
   createLocalBackend,
   createMemoryStorage,
   headcountBySlot,
@@ -257,5 +259,35 @@ describe("스케줄 (로컬 백엔드)", () => {
     const r = await b.repo.getPlannedPayroll(storeId, MON, MON);
     expect(r.storeTotals).toBeNull();
     expect(r.members.every((m) => m.memberId !== staffMemberId)).toBe(true);
+  });
+});
+
+describe("요일별 영업시간", () => {
+  it("적용일 기준으로 그날의 요일 영업시간을 고르고, 예정 변경은 취소할 수 있다", async () => {
+    const t = new Date("2026-12-02T03:00:00Z").getTime();
+    const b = createLocalBackend(createMemoryStorage(), { now: () => new Date(t) });
+    await b.auth.signIn({ name: "사장", phone: "010-1111-1111" });
+    const store = await b.repo.createStore(STORE_INPUT);
+    // 요일별 설정 전엔 기본 영업시간
+    expect(businessHoursOn(store, "2026-12-06")).toEqual({ open: "08:00", close: "22:00" });
+
+    const weekday = { open: "07:00", close: "21:00" };
+    const days = [null, weekday, weekday, weekday, weekday, weekday, { open: "10:00", close: "20:00" }];
+    await b.repo.setBusinessHours(store.id, { from: "2026-12-01", days });
+    // 내년부터 토요일 단축
+    const later = await b.repo.setBusinessHours(store.id, { from: "2027-01-01", days: days.map((d, i) => (i === 6 ? { open: "10:00", close: "16:00" } : d)) });
+
+    expect(businessHoursOn(later, "2026-11-30")).toEqual({ open: "08:00", close: "22:00" }); // 적용 전
+    expect(businessHoursOn(later, "2026-12-06")).toBeNull(); // 일요일 휴무
+    expect(businessHoursOn(later, "2026-12-07")).toEqual(weekday);
+    expect(businessHoursOn(later, "2026-12-12")).toEqual({ open: "10:00", close: "20:00" });
+    expect(businessHoursOn(later, "2027-01-02")).toEqual({ open: "10:00", close: "16:00" });
+    expect(businessSpan(later, "2026-12-06")).toBeNull();
+
+    await expect(b.repo.deleteBusinessHoursPlan(store.id, "2026-12-01")).rejects.toThrow("이미 적용된");
+    const cancelled = await b.repo.deleteBusinessHoursPlan(store.id, "2027-01-01");
+    expect(businessHoursOn(cancelled, "2027-01-02")).toEqual({ open: "10:00", close: "20:00" });
+
+    await expect(b.repo.setBusinessHours(store.id, { from: "2027-02-01", days: days.slice(0, 6) })).rejects.toThrow();
   });
 });

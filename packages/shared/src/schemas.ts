@@ -20,12 +20,26 @@ export const userSchema = z.object({
 });
 export type User = z.infer<typeof userSchema>;
 
+/** 하루 영업시간. null이면 그 요일은 휴무 */
+export const dayHoursSchema = z.object({ open: hhmm, close: hhmm }).refine((h) => h.open !== h.close, "오픈과 마감 시간이 같아요");
+export type DayHours = z.infer<typeof dayHoursSchema>;
+
+/** 요일별 영업시간 (days[0]=일 … days[6]=토). from부터 다음 변경 전까지 적용 */
+export const businessHoursPlanSchema = z.object({
+  from: isoDate,
+  days: z.array(dayHoursSchema.nullable()).length(7),
+});
+export type BusinessHoursPlan = z.infer<typeof businessHoursPlanSchema>;
+
 export const storeSchema = z.object({
   id: z.string(),
   name: z.string(),
   ownerId: z.string(),
   timezone: z.string(),
+  /** 기본 영업시간 (요일별 영업시간이 없을 때 모든 요일에 적용) */
   businessHours: z.object({ open: hhmm, close: hhmm }),
+  /** 요일별 영업시간 변경 이력 (적용일 순). 날짜마다 그날 이전 가장 최근 것을 쓴다 */
+  hoursPlans: z.array(businessHoursPlanSchema).optional(),
   /** 상시근로자 5인 이상 여부 → 가산수당 적용 여부 */
   employeeScale: z.enum(["under5", "5plus"]),
   payCycle: z.enum(["monthly", "biweekly", "weekly"]),

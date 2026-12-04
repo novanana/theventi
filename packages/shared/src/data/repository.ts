@@ -1,27 +1,28 @@
 import type { PayrollReport, PayrollTotals, PayrollWarning } from "@theventi/payroll-engine";
 import type { Role } from "../constants";
 import type {
+  Adjustment,
+  AdjustmentInput,
   AttendanceEdit,
   AttendanceRecord,
   AuditLog,
+  BusinessHoursPlan,
   ChangeRequest,
-  Adjustment,
-  AdjustmentInput,
-  Notification,
-  Payslip,
-  SettlementPeriod,
   CreateRequestInput,
   CreateStoreInput,
+  FixedSchedule,
   Invite,
+  Notification,
+  Payslip,
   Schedule,
   SetWageInput,
+  SettlementPeriod,
   Shift,
   ShiftInput,
   SignInInput,
   Store,
   StoreMember,
   UpdateMemberInput,
-  FixedSchedule,
   UpdateStoreInput,
   User,
   WageRate,
@@ -130,6 +131,10 @@ export interface Repository {
   getStore(storeId: string): Promise<StoreSummary>;
   createStore(input: CreateStoreInput): Promise<Store>;
   updateStore(storeId: string, input: UpdateStoreInput): Promise<Store>;
+  /** 요일별 영업시간을 from부터 적용 (같은 날짜 계획은 덮어씀). 사장님만 */
+  setBusinessHours(storeId: string, plan: BusinessHoursPlan): Promise<Store>;
+  /** 예정된(아직 적용 전) 영업시간 변경 취소 */
+  deleteBusinessHoursPlan(storeId: string, from: string): Promise<Store>;
 
   /** 기본은 재직 중인 멤버만. includeInactive면 내보낸 멤버도 (지난 근무에 이름·색을 보여 주려고) */
   listMembers(storeId: string, opts?: { includeInactive?: boolean }): Promise<MemberView[]>;

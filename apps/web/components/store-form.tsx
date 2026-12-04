@@ -19,6 +19,7 @@ export function StoreForm({
   pending,
   error,
   readOnly = false,
+  hideHours = false,
 }: {
   initial?: CreateStoreInput;
   submitLabel: string;
@@ -26,6 +27,8 @@ export function StoreForm({
   pending?: boolean;
   error?: string | null;
   readOnly?: boolean;
+  /** 설정 화면에선 요일별 영업시간 패널을 따로 쓴다 */
+  hideHours?: boolean;
 }) {
   const [v, setV] = useState<CreateStoreInput>(initial);
   const set = <K extends keyof CreateStoreInput>(k: K, val: CreateStoreInput[K]) => setV((p) => ({ ...p, [k]: val }));
@@ -41,6 +44,7 @@ export function StoreForm({
         <Field label="매장 이름">
           <Input value={v.name} onChange={(e) => set("name", e.target.value)} placeholder="예: 더벤티 강남역점" />
         </Field>
+        {!hideHours && (
         <div className="grid grid-cols-2 gap-3">
           <Field label="영업 시작">
             <Input
@@ -56,7 +60,9 @@ export function StoreForm({
               onChange={(e) => set("businessHours", { ...v.businessHours, close: e.target.value })}
             />
           </Field>
+          <p className="col-span-2 -mt-1 text-xs text-muted">모든 요일에 적용돼요. 요일마다 다르면 매장을 만든 뒤 설정에서 바꿀 수 있어요.</p>
         </div>
+        )}
         <Field
           label="상시 근로자 수"
           hint="5인 이상이면 야간·연장·휴일 가산수당이 적용됩니다. (사장님 본인 제외, 단시간 근로자 포함)"

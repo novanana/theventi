@@ -28,10 +28,11 @@ export function DayTimeline({
   const { store, can } = useStore();
   const editable = can("schedule.edit");
   const today = shifts.filter((s) => s.businessDate === date);
-  const biz = businessSpan(store);
+  // 그날 요일별 영업시간 (휴무일이면 null)
+  const biz = businessSpan(store, date);
 
-  let axisStart = biz.open;
-  let axisEnd = biz.close;
+  let axisStart = biz?.open ?? (today.length ? Infinity : 9 * 60);
+  let axisEnd = biz?.close ?? (today.length ? -Infinity : 18 * 60);
   for (const s of today) {
     const sp = shiftSpan(s);
     axisStart = Math.min(axisStart, sp.start);
@@ -58,7 +59,7 @@ export function DayTimeline({
   const maxHeat = Math.max(1, ...heat);
   const gapSlots = heat.filter((c, i) => {
     const t = axisStart + i * SLOT;
-    return c === 0 && t >= biz.open && t < biz.close;
+    return !!biz && c === 0 && t >= biz.open && t < biz.close;
   }).length;
 
   const createAt = (memberId: string, e: React.MouseEvent<HTMLDivElement>) => {
@@ -149,7 +150,7 @@ export function DayTimeline({
         <div className="flex h-7 gap-px py-1 pr-px">
           {heat.map((c, i) => {
             const t = axisStart + i * SLOT;
-            const inBiz = t >= biz.open && t < biz.close;
+            const inBiz = !!biz && t >= biz.open && t < biz.close;
             return (
               <span
                 key={t}
@@ -166,6 +167,7 @@ export function DayTimeline({
           })}
         </div>
       </div>
+      {!biz && <p className="border-t border-border px-3 py-2 text-[12.5px] text-muted">이날은 영업 휴무일이에요.</p>}
       {gapSlots > 0 && (
         <p className="border-t border-border px-3 py-2 text-[12.5px] text-danger">
           영업시간 중 근무자가 없는 시간 {formatMinutes(gapSlots * SLOT)}

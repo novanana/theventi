@@ -1,5 +1,5 @@
 import { addDaysLocal, weekStartOf, type WorkEntry } from "@theventi/payroll-engine";
-import type { Shift, ShiftInput, Store } from "./schemas";
+import type { BusinessHoursPlan, DayHours, Shift, ShiftInput, Store } from "./schemas";
 
 /** 스케줄 계산 공용 헬퍼 (화면·백엔드 공용) */
 
@@ -65,10 +65,26 @@ export function storeWeekStart(store: Pick<Store, "weekStart">, date: string): s
   return weekStartOf(date, store.weekStart);
 }
 
-/** 영업시간 (근무일 0시 기준 분). 마감이 오픈 이하면 다음 날 마감 */
-export function businessSpan(store: Pick<Store, "businessHours">): { open: number; close: number } {
-  const open = hhmmToMinutes(store.businessHours.open);
-  let close = hhmmToMinutes(store.businessHours.close);
+/** 그날 적용되는 요일별 영업시간 계획 (없으면 null → 기본 영업시간) */
+export function hoursPlanOn(store: Pick<Store, "hoursPlans">, date: string): BusinessHoursPlan | null {
+  let found: BusinessHoursPlan | null = null;
+  for (const p of store.hoursPlans ?? []) if (p.from <= date && (!found || p.from > found.from)) found = p;
+  return found;
+}
+
+/** 그날 영업시간. 휴무일이면 null */
+export function businessHoursOn(store: Pick<Store, "businessHours" | "hoursPlans">, date: string): DayHours | null {
+  const plan = hoursPlanOn(store, date);
+  if (!plan) return store.businessHours;
+  return plan.days[new Date(`${date}T00:00:00Z`).getUTCDay()] ?? null;
+}
+
+/** 영업시간 (근무일 0시 기준 분). 마감이 오픈 이하면 다음 날 마감. date를 주면 그날 요일별 영업시간, 휴무일이면 null */
+export function businessSpan(store: Pick<Store, "businessHours" | "hoursPlans">, date?: string): { open: number; close: number } | null {
+  const h = date ? businessHoursOn(store, date) : store.businessHours;
+  if (!h) return null;
+  const open = hhmmToMinutes(h.open);
+  let close = hhmmToMinutes(h.close);
   if (close <= open) close += 1440;
   return { open, close };
 }

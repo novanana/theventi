@@ -45,11 +45,13 @@ export function WeekGrid({
   const { store, can } = useStore();
   const editable = can("schedule.edit");
   const today = todayInTz(new Date(), store.timezone);
-  const biz = businessSpan(store);
+  // 요일별 영업시간 (휴무일은 null). 축은 그 주 영업시간과 근무를 모두 덮도록
+  const bizOf = new Map(dates.map((d) => [d, businessSpan(store, d)]));
+  const spans = [...bizOf.values()].filter((b): b is { open: number; close: number } => !!b);
   const inWeek = shifts.filter((s) => dates.includes(s.businessDate));
 
-  let axisStart = biz.open;
-  let axisEnd = biz.close;
+  let axisStart = spans.length ? Math.min(...spans.map((b) => b.open)) : 9 * 60;
+  let axisEnd = spans.length ? Math.max(...spans.map((b) => b.close)) : 18 * 60;
   for (const s of inWeek) {
     const sp = shiftSpan(s);
     axisStart = Math.min(axisStart, sp.start);
@@ -98,7 +100,7 @@ export function WeekGrid({
               >
                 {Number(d.slice(8))}
               </span>
-              <span className="text-[10px] text-muted">{count > 0 ? `${count}명` : " "}</span>
+              <span className="text-[10px] text-muted">{count > 0 ? `${count}명` : bizOf.get(d) ? " " : "휴무"}</span>
               {daily && <span className="text-[10px] font-medium tabular-nums">{daily[d] ? compactWon(daily[d].amount) : " "}</span>}
             </button>
           );
@@ -125,6 +127,17 @@ export function WeekGrid({
               style={{ height }}
               onClick={(e) => createAt(d, e)}
             >
+              {/* 영업시간 밖은 옅게 (휴무일은 전체) */}
+              {(() => {
+                const b = bizOf.get(d);
+                if (!b) return <span className="absolute inset-0 bg-surface-2/70" aria-hidden />;
+                return (
+                  <>
+                    {b.open > axisStart && <span className="absolute inset-x-0 top-0 bg-surface-2/70" style={{ height: y(b.open) }} aria-hidden />}
+                    {b.close < axisEnd && <span className="absolute inset-x-0 bottom-0 bg-surface-2/70" style={{ top: y(b.close) }} aria-hidden />}
+                  </>
+                );
+              })()}
               {hours.map((h) => (
                 <span key={h} className="absolute inset-x-0 h-px bg-border/50" style={{ top: y(h) }} />
               ))}

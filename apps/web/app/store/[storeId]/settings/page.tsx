@@ -9,6 +9,7 @@ import { useMutation } from "@/lib/hooks";
 import { useStore } from "@/components/store-context";
 import { StoreForm } from "@/components/store-form";
 import { Button, Card, SectionTitle } from "@/components/ui";
+import { BusinessHoursPanel } from "@/components/business-hours";
 
 function NavRow({ href, label, sub }: { href: string; label: string; sub: string }) {
   return (
@@ -53,6 +54,7 @@ export default function SettingsPage() {
             weekStart: store.weekStart,
           }}
           readOnly={!isOwner}
+          hideHours
           submitLabel={saved ? "저장됨 ✓" : "저장"}
           pending={update.pending}
           error={update.error}
@@ -64,6 +66,9 @@ export default function SettingsPage() {
           }}
         />
       </Card>
+
+      <SectionTitle>영업시간 {!isOwner && <span className="font-normal">(사장님만 수정 가능)</span>}</SectionTitle>
+      <BusinessHoursPanel />
 
       <SectionTitle>공개 범위</SectionTitle>
       <Card className="space-y-1 text-sm">

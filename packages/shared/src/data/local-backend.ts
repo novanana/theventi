@@ -20,6 +20,7 @@ import {
 import {
   attendanceEditSchema,
   createRequestInputSchema,
+  businessHoursPlanSchema,
   createStoreInputSchema,
   setWageInputSchema,
   shiftInputSchema,
@@ -785,6 +786,33 @@ export function createLocalBackend(storage: StorageLike, opts: LocalBackendOptio
         const before = structuredClone(store);
         Object.assign(store, data);
         audit(db, { storeId, entity: "store", entityId: storeId, action: "update", before, after: store });
+        return store;
+      });
+    },
+
+    async setBusinessHours(storeId, input) {
+      const plan = parse(businessHoursPlanSchema, input);
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "store.update");
+        const store = storeById(db, storeId);
+        const before = structuredClone(store);
+        store.hoursPlans = [...(store.hoursPlans ?? []).filter((p) => p.from !== plan.from), plan].sort((x, y) => x.from.localeCompare(y.from));
+        audit(db, { storeId, entity: "store", entityId: storeId, action: "update", before: { hoursPlans: before.hoursPlans ?? [] }, after: { hoursPlans: store.hoursPlans }, reason: `영업시간 ${plan.from}부터` });
+        return store;
+      });
+    },
+
+    async deleteBusinessHoursPlan(storeId, from) {
+      return tx((db) => {
+        const me = membershipOf(db, storeId);
+        assertCan(me, "store.update");
+        const store = storeById(db, storeId);
+        if (from <= today(store)) throw new ValidationError("이미 적용된 영업시간은 지울 수 없어요. 새 적용일로 바꿔 주세요");
+        const before = structuredClone(store.hoursPlans ?? []);
+        if (!before.some((p) => p.from === from)) throw new NotFoundError("예정된 영업시간 변경이 없어요");
+        store.hoursPlans = before.filter((p) => p.from !== from);
+        audit(db, { storeId, entity: "store", entityId: storeId, action: "update", before: { hoursPlans: before }, after: { hoursPlans: store.hoursPlans }, reason: `${from} 영업시간 변경 취소` });
         return store;
       });
     },
